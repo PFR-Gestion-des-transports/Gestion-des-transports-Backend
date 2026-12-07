@@ -1,12 +1,20 @@
 package gestiontransports.controller;
 
+import gestiontransports.dto.utilisateur.ModifierRolesRequestDTO;
 import gestiontransports.dto.utilisateur.ModifierUtilisateurRequestDTO;
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
 import gestiontransports.service.UtilisateurService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
@@ -73,11 +81,27 @@ public class UtilisateurController {
     }
 
     /**
-     * Supprime définitivement un utilisateur à partir de son identifiant.
+     * Nomme ou retire un administrateur ({@code {"estAdministrateur": true|false}}).
+     * Accessible uniquement aux administrateurs.
+     *
+     * @param id      l'identifiant de l'utilisateur
+     * @param request le rôle à donner ou à retirer
+     * @return 200 avec l'utilisateur mis à jour ; 403 si l'appelant n'est pas administrateur,
+     *         404 si l'utilisateur est introuvable, 409 si l'administrateur retire ses propres droits
+     */
+    @PatchMapping("/{id}/roles")
+    @PreAuthorize("hasRole('ADMINISTRATEUR')")
+    public ResponseEntity<UtilisateurDTO> modifierRoles(@PathVariable int id,
+                                                        @Valid @RequestBody ModifierRolesRequestDTO request) {
+        return ResponseEntity.ok(utilisateurService.modifierRoles(id, request));
+    }
+
+    /**
+     * Supprime un utilisateur par suppression logique : il ne peut plus se connecter, son historique est conservé.
      * Accessible uniquement aux administrateurs.
      *
      * @param id l'identifiant de l'utilisateur à supprimer
-     * @return une réponse HTTP 204 sans contenu
+     * @return une réponse HTTP 204 sans contenu ; 409 s'il possède des véhicules ou des covoiturages non terminés
      */
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMINISTRATEUR')")

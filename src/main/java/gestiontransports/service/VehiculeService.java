@@ -5,6 +5,7 @@ import gestiontransports.dto.vehicule.CreerVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.ModifierStatutVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.ModifierVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.VehiculeDTO;
+import gestiontransports.dto.vehicule.VehiculeFlotteDTO;
 import gestiontransports.enums.Motorisation;
 import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.enums.StatutVehicule;
@@ -99,6 +100,20 @@ public class VehiculeService {
         return reservationVehiculeService.findActivesByUtilisateurAndOverlap(utilisateur, dateDebut, dateFin)
                 .stream()
                 .map(r -> VehiculeAdapter.toDTO(r.getVehicule()))
+                .toList();
+    }
+
+    /**
+     * Retourne toute la flotte de service (en service, en réparation, hors service), sans les véhicules
+     * supprimés, avec pour chacun le nombre de ses réservations en cours ou à venir.
+     * Réservé à l'administrateur (voir le contrôleur).
+     *
+     * @return la flotte de service, triée par marque puis modèle
+     */
+    public List<VehiculeFlotteDTO> findFlotteService() {
+        return vehiculeRepository.findFlotteService()
+                .stream()
+                .map(v -> VehiculeAdapter.toFlotteDTO(v, reservationVehiculeService.compterActives(v)))
                 .toList();
     }
 

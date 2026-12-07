@@ -19,7 +19,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Vérifie sur H2 la requête des véhicules personnels d'un utilisateur (page « Mes véhicules »).
+ * Vérifie sur H2 les requêtes des véhicules personnels d'un utilisateur (page « Mes véhicules »)
+ * et de la flotte de service (page « Administration »).
  */
 @DataJpaTest
 @TestPropertySource(properties = {
@@ -64,6 +65,22 @@ class VehiculeRepositoryJpaTest {
     @Test
     void findPersonnelsByUtilisateur_ShouldReturnEmpty_WhenUserHasNoVehicle() {
         assertThat(vehiculeRepository.findPersonnelsByUtilisateur(proprietaire)).isEmpty();
+    }
+
+    @Test
+    void findFlotteService_ShouldReturnServiceVehiclesOfAllStatuses_WhenNotDeleted() {
+        Vehicule enService = vehicule("SV-001-AA", proprietaire, StatutVehicule.EN_SERVICE, true);
+        Vehicule enReparation = vehicule("SV-002-AA", proprietaire, StatutVehicule.EN_REPARATION, true);
+        Vehicule horsService = vehicule("SV-003-AA", proprietaire, StatutVehicule.HORS_SERVICE, true);
+        Vehicule supprime = vehicule("SV-004-AA", proprietaire, StatutVehicule.EN_SERVICE, true);
+        supprime.marquerSupprime();
+        vehicule("SV-005-AA", proprietaire, StatutVehicule.EN_SERVICE, false);
+        em.flush();
+        em.clear();
+
+        assertThat(vehiculeRepository.findFlotteService())
+                .extracting(Vehicule::getId)
+                .containsExactly(enService.getId(), enReparation.getId(), horsService.getId());
     }
 
     private Utilisateur utilisateur(String email) {

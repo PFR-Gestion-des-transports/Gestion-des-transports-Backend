@@ -2,6 +2,7 @@ package gestiontransports.service;
 
 import gestiontransports.adapter.AdresseAdapter;
 import gestiontransports.adapter.UtilisateurAdapter;
+import gestiontransports.dto.utilisateur.ModifierRolesRequestDTO;
 import gestiontransports.dto.utilisateur.ModifierUtilisateurRequestDTO;
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
 import gestiontransports.model.Adresse;
@@ -16,6 +17,7 @@ import gestiontransports.repository.ReservationVehiculeRepository;
 import gestiontransports.model.ReservationVehicule;
 import gestiontransports.model.Covoiturage;
 import gestiontransports.model.ReservationCovoiturage;
+import gestiontransports.enums.Role;
 import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.enums.StatutReservation;
 import org.springframework.http.HttpStatus;
@@ -23,7 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Service gérant les opérations CRUD sur les comptes utilisateurs.
@@ -126,6 +130,36 @@ public class UtilisateurService {
                 });
         utilisateur.setAdresse(adresse);
 
+        return UtilisateurAdapter.toDTO(utilisateurRepository.save(utilisateur));
+    }
+
+    /**
+     * Nomme ou retire un administrateur. Le rôle COLLABORATEUR est toujours conservé.
+     * Un administrateur ne peut pas retirer ses propres droits, pour que l'application garde au moins
+     * un administrateur. Réservé à l'administrateur (voir le contrôleur). Le changement s'applique dès
+     * la requête suivante de la personne : les rôles sont relus en base à chaque requête.
+     *
+     * @param id      l'identifiant de l'utilisateur
+     * @param request {@code estAdministrateur} : le rôle à donner ou à retirer
+     * @return le DTO mis à jour de l'utilisateur
+     * @throws ResponseStatusException 404 si l'utilisateur n'existe pas,
+     *         409 si l'administrateur connecté tente de retirer ses propres droits
+     */
+    @Transactional
+    public UtilisateurDTO modifierRoles(int id, ModifierRolesRequestDTO request) {
+        Utilisateur utilisateur = utilisateurRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable"));
+        boolean estAdministrateur = request.getEstAdministrateur();
+
+        if (!estAdministrateur && utilisateur.getId().equals(utilisateurContextService.getCurrentUser().getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Vous ne pouvez pas retirer vos propres droits d'administrateur");
+        }
+
+        Set<Role> roles = new HashSet<>(Set.of(Role.COLLABORATEUR));
+        if (estAdministrateur) {
+            roles.add(Role.ADMINISTRATEUR);
+        }
+        utilisateur.setRoles(roles);
         return UtilisateurAdapter.toDTO(utilisateurRepository.save(utilisateur));
     }
 
