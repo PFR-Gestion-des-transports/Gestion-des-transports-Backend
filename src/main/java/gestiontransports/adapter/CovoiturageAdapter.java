@@ -26,6 +26,8 @@ public class CovoiturageAdapter {
         dto.setId(covoiturage.getId());
         dto.setNbrPlaceInitial(covoiturage.getNbrPlaceInitial());
         dto.setDateHeureDebut(covoiturage.getDateHeureDebut());
+        dto.setDureeMinutes(covoiturage.getDureeMinutes() != null
+                ? covoiturage.getDureeMinutes() : Covoiturage.DUREE_PAR_DEFAUT_MINUTES);
         dto.setStatut(covoiturage.getStatut());
         dto.setVehiculeId(covoiturage.getVehicule().getId());
         dto.setNbrPlaceRestante(covoiturage.getNbrPlaceRestante());
@@ -56,6 +58,7 @@ public class CovoiturageAdapter {
         covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
         covoiturage.setNbrPlaceRestante(request.getNbrPlaceInitial());
         covoiturage.setDateHeureDebut(request.getDateHeureDebut());
+        covoiturage.setDureeMinutes(request.getDureeMinutes());
         return covoiturage;
     }
 

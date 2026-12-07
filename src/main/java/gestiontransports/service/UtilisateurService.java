@@ -9,6 +9,13 @@ import gestiontransports.model.Utilisateur;
 import gestiontransports.repository.AdresseRepository;
 import gestiontransports.aop.RequiresAdminOrSelf;
 import gestiontransports.repository.UtilisateurRepository;
+import gestiontransports.repository.VehiculeRepository;
+import gestiontransports.repository.CovoiturageRepository;
+import gestiontransports.repository.ReservationCovoiturageRepository;
+import gestiontransports.model.Covoiturage;
+import gestiontransports.model.ReservationCovoiturage;
+import gestiontransports.enums.StatutCovoiturage;
+import gestiontransports.enums.StatutReservation;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,13 +34,22 @@ public class UtilisateurService {
     private final UtilisateurRepository utilisateurRepository;
     private final AdresseRepository adresseRepository;
     private final UtilisateurContextService utilisateurContextService;
+    private final VehiculeRepository vehiculeRepository;
+    private final CovoiturageRepository covoiturageRepository;
+    private final ReservationCovoiturageRepository reservationCovoiturageRepository;
 
     public UtilisateurService(UtilisateurRepository utilisateurRepository,
                               AdresseRepository adresseRepository,
-                              UtilisateurContextService utilisateurContextService) {
+                              UtilisateurContextService utilisateurContextService,
+                              VehiculeRepository vehiculeRepository,
+                              CovoiturageRepository covoiturageRepository,
+                              ReservationCovoiturageRepository reservationCovoiturageRepository) {
         this.utilisateurRepository = utilisateurRepository;
         this.adresseRepository = adresseRepository;
         this.utilisateurContextService = utilisateurContextService;
+        this.vehiculeRepository = vehiculeRepository;
+        this.covoiturageRepository = covoiturageRepository;
+        this.reservationCovoiturageRepository = reservationCovoiturageRepository;
     }
 
     /**
@@ -114,11 +130,32 @@ public class UtilisateurService {
      *
      * @param id l'identifiant de l'utilisateur à supprimer
      * @throws org.springframework.web.server.ResponseStatusException 404 si l'utilisateur n'existe pas,
-     *         403 si l'appelant n'est pas autorisé à supprimer ce compte
+     *         403 si l'appelant n'est pas autorisé à supprimer ce compte,
+     *         409 s'il possède encore des véhicules ou des covoiturages non terminés
      */
     @RequiresAdminOrSelf
     @Transactional
     public void deleteById(int id) {
-        utilisateurRepository.deleteById(id);
+        Utilisateur utilisateur = utilisateurRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable"));
+
+        if (vehiculeRepository.existsByUtilisateur(utilisateur)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Impossible de supprimer un utilisateur qui possède des véhicules : supprimez-les d'abord");
+        }
+        if (covoiturageRepository.existsByUtilisateurAndStatutIn(utilisateur,
+                List.of(StatutCovoiturage.PAS_COMMENCER, StatutCovoiturage.EN_COURS))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Impossible de supprimer un utilisateur qui a des covoiturages à venir ou en cours : annulez-les d'abord");
+        }
+
+        // Ses réservations de covoiturage actives sont supprimées avec lui : on rend les places aux conducteurs.
+        for (ReservationCovoiturage reservation : reservationCovoiturageRepository.findByUtilisateurAndStatutIn(
+                utilisateur, List.of(StatutReservation.PAS_COMMENCEE))) {
+            Covoiturage covoiturage = reservation.getCovoiturage();
+            covoiturage.setNbrPlaceRestante(Math.min(covoiturage.getNbrPlaceRestante() + 1, covoiturage.getNbrPlaceInitial()));
+        }
+
+        utilisateurRepository.delete(utilisateur);
     }
 }

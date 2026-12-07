@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -145,6 +146,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErreurDTO> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
         return erreur(HttpStatus.METHOD_NOT_ALLOWED, "Méthode HTTP non supportée sur cette route");
+    }
+
+    /**
+     * Corps de requête envoyé dans un format non supporté (par exemple sans en-tête Content-Type JSON).
+     *
+     * @param ex l'exception levée par Spring MVC
+     * @return une réponse HTTP 415 Unsupported Media Type
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErreurDTO> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        return erreur(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Format de requête non supporté : envoyez du JSON (Content-Type: application/json)");
     }
 
     /**

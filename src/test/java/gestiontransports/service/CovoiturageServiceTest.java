@@ -1,17 +1,23 @@
 package gestiontransports.service;
 
+import gestiontransports.dto.adresse.AdresseInputDTO;
 import gestiontransports.dto.covoiturage.CovoiturageDTO;
 import gestiontransports.dto.covoiturage.CreerCovoiturageRequest;
 import gestiontransports.dto.covoiturage.ModifierCovoiturageDTO;
 import gestiontransports.dto.covoiturage.ModifierPlacesCovoiturageDTO;
-import gestiontransports.dto.adresse.*; // Assumé selon le contexte précédent
 import gestiontransports.enums.StatutCovoiturage;
+import gestiontransports.enums.StatutReservation;
+import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Adresse;
 import gestiontransports.model.Covoiturage;
+import gestiontransports.model.ReservationCovoiturage;
+import gestiontransports.model.ReservationVehicule;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
 import gestiontransports.repository.AdresseRepository;
 import gestiontransports.repository.CovoiturageRepository;
+import gestiontransports.repository.ReservationCovoiturageRepository;
+import gestiontransports.repository.ReservationVehiculeRepository;
 import gestiontransports.repository.VehiculeRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +25,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,50 +34,65 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class CovoiturageServiceTest {
 
     @Mock
     private CovoiturageRepository covoiturageRepository;
-
     @Mock
     private AdresseRepository adresseRepository;
-
     @Mock
     private VehiculeRepository vehiculeRepository;
-
+    @Mock
+    private ReservationCovoiturageRepository reservationCovoiturageRepository;
+    @Mock
+    private ReservationVehiculeRepository reservationVehiculeRepository;
     @Mock
     private UtilisateurContextService utilisateurContextService;
 
     @InjectMocks
     private CovoiturageService covoiturageService;
 
-    private Utilisateur utilisateur;
+    private Utilisateur conducteur;
+    private Utilisateur autre;
     private Vehicule vehicule;
     private Covoiturage covoiturage;
-    private Adresse adresseDepart;
+    private Adresse adresse;
 
     @BeforeEach
     void setUp() {
-        // Initialisation de données communes pour éviter la répétition dans chaque test
-        utilisateur = new Utilisateur();
-        utilisateur.setId(1);
+        conducteur = new Utilisateur();
+        conducteur.setId(1);
+        conducteur.setPrenom("Alice");
+        conducteur.setNom("Martin");
+
+        autre = new Utilisateur();
+        autre.setId(2);
 
         vehicule = new Vehicule();
         vehicule.setId(1);
-        vehicule.setNombreDePlace(4); // Capacité du véhicule fixée à 4
+        vehicule.setNombreDePlace(5);
+        vehicule.setStatutVehicule(StatutVehicule.EN_SERVICE);
+        vehicule.setEstVehiculeService(false);
+        vehicule.setUtilisateur(conducteur);
 
-        adresseDepart = new Adresse();
-        adresseDepart.setId(1);
-        adresseDepart.setVille("Montpellier");
-        adresseDepart.setRue("Avenue d'Occitanie");
-        adresseDepart.setNumeroRue("10");
+        adresse = new Adresse();
+        adresse.setId(1);
+        adresse.setVille("Montpellier");
+        adresse.setRue("Avenue d'Occitanie");
+        adresse.setNumeroRue("10");
 
         covoiturage = new Covoiturage();
         covoiturage.setId(1);
@@ -77,290 +100,191 @@ class CovoiturageServiceTest {
         covoiturage.setNbrPlaceRestante(3);
         covoiturage.setStatut(StatutCovoiturage.PAS_COMMENCER);
         covoiturage.setVehicule(vehicule);
-        covoiturage.setUtilisateur(utilisateur);
-        covoiturage.setAdresseDepart(adresseDepart);
-        covoiturage.setAdresseArrivee(adresseDepart); // Simplification pour le test
-        // On met une date dans le futur (> 1 jour) pour passer la vérification isBeetwenOneDay
-        covoiturage.setDateHeureDebut(LocalDateTime.now().plusDays(5)); 
+        covoiturage.setUtilisateur(conducteur);
+        covoiturage.setAdresseDepart(adresse);
+        covoiturage.setAdresseArrivee(adresse);
+        covoiturage.setDateHeureDebut(LocalDateTime.now().plusDays(5));
+        covoiturage.setDureeMinutes(90);
+
+        when(utilisateurContextService.getCurrentUser()).thenReturn(conducteur);
+        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
+        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
+        when(adresseRepository.findByVilleAndRueAndNumeroRue(anyString(), anyString(), anyString()))
+                .thenReturn(Optional.of(adresse));
+        when(covoiturageRepository.save(any(Covoiturage.class))).thenAnswer(inv -> {
+            Covoiturage enregistre = inv.getArgument(0);
+            if (enregistre.getId() == null) {
+                enregistre.setId(42);
+            }
+            return enregistre;
+        });
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehicule), anyCollection())).thenReturn(List.of());
     }
 
-    // ==========================================
-    // TESTS FIND ALL & FIND BY ID
-    // ==========================================
+    private AdresseInputDTO adresseInput() {
+        AdresseInputDTO dto = new AdresseInputDTO();
+        dto.setVille("Montpellier");
+        dto.setRue("Avenue d'Occitanie");
+        dto.setNumeroRue("10");
+        return dto;
+    }
+
+    private <T extends CreerCovoiturageRequest> T remplir(T request, int places, LocalDateTime depart) {
+        request.setNbrPlaceInitial(places);
+        request.setDateHeureDebut(depart);
+        request.setDureeMinutes(90);
+        request.setAdresseDepart(adresseInput());
+        request.setAdresseArrivee(adresseInput());
+        request.setVehiculeId(1);
+        return request;
+    }
+
+    private static void assertStatut(HttpStatus attendu, Runnable action) {
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action::run);
+        assertEquals(attendu, ex.getStatusCode());
+    }
+
+    // ---------------------------------------------------------------- lecture
 
     @Test
     void findAll_ShouldReturnList() {
         when(covoiturageRepository.findAll()).thenReturn(List.of(covoiturage));
-
-        List<CovoiturageDTO> result = covoiturageService.findAll();
-
-        assertFalse(result.isEmpty());
-        assertEquals(1, result.size());
-        verify(covoiturageRepository, times(1)).findAll();
+        assertEquals(1, covoiturageService.findAll().size());
     }
 
     @Test
-    void findById_ShouldReturnCovoiturage_WhenExists() {
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
+    void findById_ShouldExposeRemainingPlacesDriverAndDuration() {
+        covoiturage.setNbrPlaceRestante(2);
 
         CovoiturageDTO result = covoiturageService.findById(1);
 
-        assertNotNull(result);
-        verify(covoiturageRepository, times(1)).findById(1);
+        assertEquals(2, result.getNbrPlaceRestante());
+        assertEquals(90, result.getDureeMinutes());
+        assertEquals("Alice", result.getConducteur().getPrenom());
     }
 
     @Test
     void findById_ShouldThrow404_WhenNotExists() {
         when(covoiturageRepository.findById(99)).thenReturn(Optional.empty());
-
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.findById(99));
-
-        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertStatut(HttpStatus.NOT_FOUND, () -> covoiturageService.findById(99));
     }
 
-    // ==========================================
-    // TESTS CREATE
-    // ==========================================
+    @Test
+    void findMesAnnonces_ShouldReturnCarpoolsOfCurrentUser() {
+        when(covoiturageRepository.findByUtilisateurOrderByDateHeureDebutDesc(conducteur)).thenReturn(List.of(covoiturage));
+        assertEquals(1, covoiturageService.findMesAnnonces().size());
+    }
+
+    // ---------------------------------------------------------------- création
 
     @Test
-    void create_ShouldSucceed_WhenDataIsValid() {
-        // Arrange
-        CreerCovoiturageRequest request = createMockCreateRequest(3);
-        
-        when(utilisateurContextService.getCurrentUser()).thenReturn(utilisateur);
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        when(covoiturageRepository.existsByVehiculeAndDatesOverlapping(anyInt(), any(LocalDateTime.class))).thenReturn(false);
-        when(adresseRepository.findByVilleAndRueAndNumeroRue(anyString(), anyString(), anyString())).thenReturn(Optional.of(adresseDepart));
-        
-        // CORRECTION ICI : On intercepte l'objet sauvegardé et on lui donne un ID
-        when(covoiturageRepository.save(any(Covoiturage.class))).thenAnswer(invocation -> {
-            Covoiturage savedCovoiturage = invocation.getArgument(0);
-            savedCovoiturage.setId(1); 
-            return savedCovoiturage;
-        });
+    void create_ShouldSucceed_WithOwnPersonalVehicle() {
+        CovoiturageDTO result = covoiturageService.create(
+                remplir(new CreerCovoiturageRequest(), 3, LocalDateTime.now().plusDays(2)));
 
-        // Act
-        CovoiturageDTO result = covoiturageService.create(request);
-
-        // Assert
         assertNotNull(result);
-        assertEquals(1, result.getId()); // On peut même vérifier que l'ID a bien été retourné !
-        verify(covoiturageRepository, times(1)).save(any(Covoiturage.class));
+        assertEquals(StatutCovoiturage.PAS_COMMENCER, result.getStatut());
+        assertEquals(3, result.getNbrPlaceRestante());
     }
 
     @Test
-    void create_ShouldThrow400_WhenPlacesExceedVehicleCapacity() {
-        // Arrange : On demande 5 places pour un véhicule qui n'en a que 4
-        CreerCovoiturageRequest request = createMockCreateRequest(5);
-        
-        when(utilisateurContextService.getCurrentUser()).thenReturn(utilisateur);
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        when(covoiturageRepository.existsByVehiculeAndDatesOverlapping(anyInt(), any(LocalDateTime.class))).thenReturn(false);
-
-        // Act & Assert
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.create(request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertTrue(exception.getReason().contains("dépasser la capacité du véhicule"));
-        verify(covoiturageRepository, never()).save(any(Covoiturage.class));
-    }
-
-    // ==========================================
-    // TESTS UPDATE
-    // ==========================================
-
-    @Test
-    void update_ShouldThrow400_WhenStatusIsTermine() {
-        // Arrange
-        covoiturage.setStatut(StatutCovoiturage.TERMINE); // Le covoiturage est terminé en base
-        ModifierCovoiturageDTO request = new ModifierCovoiturageDTO();
-        
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-
-        // Act & Assert
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.update(1, request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertEquals("Impossible de modifier un covoiturage terminé", exception.getReason());
-    }
-
-    @Test
-    void update_ShouldThrow400_WhenLessThanOneDayLeft() {
-        // Arrange
-        // On modifie la date pour qu'elle soit dans moins de 24h
-        covoiturage.setDateHeureDebut(LocalDateTime.now().plusHours(12)); 
-        ModifierCovoiturageDTO request = new ModifierCovoiturageDTO();
-        
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-
-        // Act & Assert
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.update(1, request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertEquals("Impossible de modifier un covoiturage moins de 24 heures avant son départ", exception.getReason());
-    }
-
-    // ==========================================
-    // TESTS MODIFIER PLACES
-    // ==========================================
-
-    @Test
-    void modifierPlaces_ShouldSucceed_WhenValueIsValid() {
-        // Arrange
-        ModifierPlacesCovoiturageDTO request = new ModifierPlacesCovoiturageDTO();
-        request.setNbrPlaceRestante(2); // 2 est inférieur à nbrPlaceInitial (3)
-
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-        when(covoiturageRepository.save(any(Covoiturage.class))).thenAnswer(i -> i.getArguments()[0]);
-
-        // Act
-        CovoiturageDTO result = covoiturageService.modifierPlaces(1, request);
-
-        // Assert
-        assertNotNull(result);
-        verify(covoiturageRepository, times(1)).save(covoiturage);
-    }
-
-    @Test
-    void modifierPlaces_ShouldThrow400_WhenValueExceedsInitial() {
-        // Arrange
-        ModifierPlacesCovoiturageDTO request = new ModifierPlacesCovoiturageDTO();
-        request.setNbrPlaceRestante(5); // 5 est supérieur à nbrPlaceInitial (3)
-
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-
-        // Act & Assert
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.modifierPlaces(1, request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+    void create_ShouldThrow400_WhenPersonalVehicleBelongsToSomeoneElse() {
+        vehicule.setUtilisateur(autre);
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.create(
+                remplir(new CreerCovoiturageRequest(), 3, LocalDateTime.now().plusDays(2))));
         verify(covoiturageRepository, never()).save(any());
     }
 
-    // ==========================================
-    // TESTS DELETE
-    // ==========================================
-
     @Test
-    void deleteById_ShouldSucceed_WhenStatusIsNotTermineOrEnCours() {
-        // Arrange : statut est PAS_COMMENCER par défaut dans le setUp()
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-
-        // Act
-        covoiturageService.deleteById(1);
-
-        // Assert
-        verify(covoiturageRepository, times(1)).deleteById(1);
+    void create_ShouldThrow400_WhenVehicleIsNotInService() {
+        vehicule.setStatutVehicule(StatutVehicule.EN_REPARATION);
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.create(
+                remplir(new CreerCovoiturageRequest(), 3, LocalDateTime.now().plusDays(2))));
     }
 
     @Test
-    void deleteById_ShouldThrow400_WhenStatusIsEnCours() {
-        // Arrange
-        covoiturage.setStatut(StatutCovoiturage.EN_COURS);
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-
-        // Act & Assert
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.deleteById(1));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        verify(covoiturageRepository, never()).deleteById(anyInt());
+    void create_ShouldThrow400_WhenDepartureIsInThePast() {
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.create(
+                remplir(new CreerCovoiturageRequest(), 3, LocalDateTime.now().minusHours(1))));
     }
 
     @Test
-    void create_ShouldThrow400_WhenVehicleAlreadyUsed() {
-        // Arrange
-        CreerCovoiturageRequest request = createMockCreateRequest(3);
-        when(utilisateurContextService.getCurrentUser()).thenReturn(utilisateur);
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        
-        // On simule que la base de données répond OUI : le véhicule est déjà utilisé !
-        when(covoiturageRepository.existsByVehiculeAndDatesOverlapping(anyInt(), any(LocalDateTime.class))).thenReturn(true);
-
-        // Act & Assert
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, 
-                () -> covoiturageService.create(request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertTrue(exception.getReason().contains("Ce véhicule est déjà utilisé"));
-        verify(covoiturageRepository, never()).save(any(Covoiturage.class));
-    }
-
-    // --- Méthodes utilitaires pour créer les fausses requêtes ---
-
-    private CreerCovoiturageRequest createMockCreateRequest(int places) {
-        CreerCovoiturageRequest request = new CreerCovoiturageRequest();
-        request.setVehiculeId(1);
-        request.setNbrPlaceInitial(places);
-        request.setDateHeureDebut(LocalDateTime.now().plusDays(5));
-        
-        AdresseInputDTO adr = new AdresseInputDTO();
-        adr.setVille("Montpellier");
-        adr.setRue("Avenue d'Occitanie");
-        adr.setNumeroRue("10");
-        
-        request.setAdresseDepart(adr);
-        request.setAdresseArrivee(adr);
-        return request;
-    }
-
-    // ==========================================
-    // TESTS UPDATE (correction du contrôle « véhicule déjà utilisé »)
-    // ==========================================
-
-    private ModifierCovoiturageDTO requeteModification(int nbrPlaces) {
-        AdresseInputDTO adresse = new AdresseInputDTO();
-        adresse.setVille("Montpellier");
-        adresse.setRue("Avenue d'Occitanie");
-        adresse.setNumeroRue("10");
-
-        ModifierCovoiturageDTO request = new ModifierCovoiturageDTO();
-        request.setNbrPlaceInitial(nbrPlaces);
-        request.setDateHeureDebut(covoiturage.getDateHeureDebut());
-        request.setAdresseDepart(adresse);
-        request.setAdresseArrivee(adresse);
-        request.setVehiculeId(1);
-        request.setStatut(StatutCovoiturage.PAS_COMMENCER);
-        return request;
+    void create_ShouldThrow400_WhenPlacesExceedVehicleCapacityMinusDriver() {
+        // 5 places dont le conducteur : 4 places passagers au maximum
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.create(
+                remplir(new CreerCovoiturageRequest(), 5, LocalDateTime.now().plusDays(2))));
     }
 
     @Test
-    void update_ShouldSucceed_WhenSameVehicleAndSameDate() {
-        ModifierCovoiturageDTO request = requeteModification(3);
+    void create_ShouldThrow400_WhenServiceVehicleIsNotReservedByDriver() {
+        vehicule.setEstVehiculeService(true);
+        vehicule.setUtilisateur(autre);
+        when(reservationVehiculeRepository.findByUtilisateurAndStatutReservationIn(eq(conducteur), any()))
+                .thenReturn(List.of());
 
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        when(covoiturageRepository.existsAutreCovoiturageAvecVehiculeEtDate(1, request.getDateHeureDebut(), 1))
-                .thenReturn(false);
-        when(adresseRepository.findByVilleAndRueAndNumeroRue(anyString(), anyString(), anyString()))
-                .thenReturn(Optional.of(adresseDepart));
-        when(covoiturageRepository.save(any(Covoiturage.class))).thenAnswer(inv -> inv.getArgument(0));
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.create(
+                remplir(new CreerCovoiturageRequest(), 3, LocalDateTime.now().plusDays(2))));
+    }
 
-        CovoiturageDTO result = covoiturageService.update(1, request);
+    @Test
+    void create_ShouldSucceed_WhenServiceVehicleIsReservedOverWholeTrip() {
+        LocalDateTime depart = LocalDateTime.now().plusDays(2);
+        vehicule.setEstVehiculeService(true);
+        vehicule.setUtilisateur(autre);
+        ReservationVehicule reservation = new ReservationVehicule();
+        reservation.setVehicule(vehicule);
+        reservation.setUtilisateur(conducteur);
+        reservation.setDateHeureDebut(depart.minusHours(1));
+        reservation.setDateHeureFin(depart.plusDays(1));
+        reservation.setStatutReservation(StatutReservation.PAS_COMMENCEE);
+        when(reservationVehiculeRepository.findByUtilisateurAndStatutReservationIn(eq(conducteur), any()))
+                .thenReturn(List.of(reservation));
+
+        assertNotNull(covoiturageService.create(remplir(new CreerCovoiturageRequest(), 3, depart)));
+    }
+
+    @Test
+    void create_ShouldThrow400_WhenVehicleUsedByOverlappingCarpool() {
+        LocalDateTime depart = LocalDateTime.now().plusDays(2);
+        Covoiturage autreTrajet = new Covoiturage();
+        autreTrajet.setId(2);
+        autreTrajet.setDateHeureDebut(depart.minusMinutes(30)); // se termine 1h après notre départ
+        autreTrajet.setDureeMinutes(90);
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehicule), anyCollection())).thenReturn(List.of(autreTrajet));
+
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.create(remplir(new CreerCovoiturageRequest(), 3, depart)));
+    }
+
+    @Test
+    void create_ShouldSucceed_WhenOtherCarpoolEndsBeforeDeparture() {
+        LocalDateTime depart = LocalDateTime.now().plusDays(2);
+        Covoiturage autreTrajet = new Covoiturage();
+        autreTrajet.setId(2);
+        autreTrajet.setDateHeureDebut(depart.minusHours(3));
+        autreTrajet.setDureeMinutes(60);
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehicule), anyCollection())).thenReturn(List.of(autreTrajet));
+
+        assertNotNull(covoiturageService.create(remplir(new CreerCovoiturageRequest(), 3, depart)));
+    }
+
+    // ---------------------------------------------------------------- modification
+
+    @Test
+    void update_ShouldSucceed_WithSameVehicle_IgnoringItself() {
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehicule), anyCollection())).thenReturn(List.of(covoiturage));
+
+        CovoiturageDTO result = covoiturageService.update(1,
+                remplir(new ModifierCovoiturageDTO(), 3, covoiturage.getDateHeureDebut()));
 
         assertNotNull(result);
-        // Le covoiturage modifié est exclu de la recherche de conflit : il ne se détecte plus lui-même
-        verify(covoiturageRepository).existsAutreCovoiturageAvecVehiculeEtDate(1, request.getDateHeureDebut(), 1);
     }
 
     @Test
-    void update_ShouldRecomputeRemainingPlaces_WhenInitialPlacesChange() {
-        covoiturage.setNbrPlaceRestante(1); // 2 places déjà réservées sur 3
-        ModifierCovoiturageDTO request = requeteModification(4);
+    void update_ShouldRecomputeRemainingPlaces() {
+        when(reservationCovoiturageRepository.countByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(2L);
 
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        when(covoiturageRepository.existsAutreCovoiturageAvecVehiculeEtDate(anyInt(), any(LocalDateTime.class), anyInt()))
-                .thenReturn(false);
-        when(adresseRepository.findByVilleAndRueAndNumeroRue(anyString(), anyString(), anyString()))
-                .thenReturn(Optional.of(adresseDepart));
-        when(covoiturageRepository.save(any(Covoiturage.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        CovoiturageDTO result = covoiturageService.update(1, request);
+        CovoiturageDTO result = covoiturageService.update(1,
+                remplir(new ModifierCovoiturageDTO(), 4, covoiturage.getDateHeureDebut()));
 
         assertEquals(4, result.getNbrPlaceInitial());
         assertEquals(2, result.getNbrPlaceRestante());
@@ -368,60 +292,129 @@ class CovoiturageServiceTest {
 
     @Test
     void update_ShouldThrow400_WhenNewCapacityBelowReservedPlaces() {
-        covoiturage.setNbrPlaceRestante(0); // 3 places réservées
-        ModifierCovoiturageDTO request = requeteModification(2);
+        when(reservationCovoiturageRepository.countByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(3L);
 
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        when(covoiturageRepository.existsAutreCovoiturageAvecVehiculeEtDate(anyInt(), any(LocalDateTime.class), anyInt()))
-                .thenReturn(false);
-
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> covoiturageService.update(1, request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.update(1,
+                remplir(new ModifierCovoiturageDTO(), 2, covoiturage.getDateHeureDebut())));
         verify(covoiturageRepository, never()).save(any());
     }
 
     @Test
-    void update_ShouldThrow400_WhenAnotherCarpoolUsesVehicle() {
-        ModifierCovoiturageDTO request = requeteModification(3);
-
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
-        when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
-        when(covoiturageRepository.existsAutreCovoiturageAvecVehiculeEtDate(anyInt(), any(LocalDateTime.class), anyInt()))
-                .thenReturn(true);
-
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> covoiturageService.update(1, request));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        // L'entité n'a pas été modifiée avant le contrôle
-        assertEquals(3, covoiturage.getNbrPlaceRestante());
-        verify(covoiturageRepository, never()).save(any());
+    void update_ShouldThrow400_WhenCancelled() {
+        covoiturage.setStatut(StatutCovoiturage.ANNULE);
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.update(1,
+                remplir(new ModifierCovoiturageDTO(), 3, covoiturage.getDateHeureDebut())));
     }
 
     @Test
-    void toDTO_ShouldExposeRemainingPlacesAndDriver() {
-        utilisateur.setPrenom("Alice");
-        utilisateur.setNom("Martin");
-        covoiturage.setNbrPlaceRestante(2);
-        when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
+    void update_ShouldThrow400_WhenLessThan24HoursBeforeDeparture() {
+        covoiturage.setDateHeureDebut(LocalDateTime.now().plusHours(12));
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> covoiturageService.update(1,
+                remplir(new ModifierCovoiturageDTO(), 3, LocalDateTime.now().plusDays(3))));
+        assertEquals("Impossible de modifier un covoiturage moins de 24 heures avant son départ", ex.getReason());
+    }
 
-        CovoiturageDTO result = covoiturageService.findById(1);
+    // ---------------------------------------------------------------- places, annulation, suppression
 
-        assertEquals(2, result.getNbrPlaceRestante());
-        assertEquals(1, result.getConducteur().getId());
-        assertEquals("Alice", result.getConducteur().getPrenom());
+    @Test
+    void modifierPlaces_ShouldThrow400_WhenAboveInitialMinusReserved() {
+        when(reservationCovoiturageRepository.countByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(2L);
+        ModifierPlacesCovoiturageDTO request = new ModifierPlacesCovoiturageDTO();
+        request.setNbrPlaceRestante(2);
+
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.modifierPlaces(1, request));
     }
 
     @Test
-    void findMesAnnonces_ShouldReturnCarpoolsOfCurrentUser() {
-        when(utilisateurContextService.getCurrentUser()).thenReturn(utilisateur);
-        when(covoiturageRepository.findByUtilisateurOrderByDateHeureDebutDesc(utilisateur)).thenReturn(List.of(covoiturage));
+    void modifierPlaces_ShouldSucceed_WhenValueIsValid() {
+        when(reservationCovoiturageRepository.countByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(1L);
+        ModifierPlacesCovoiturageDTO request = new ModifierPlacesCovoiturageDTO();
+        request.setNbrPlaceRestante(1);
 
-        List<CovoiturageDTO> result = covoiturageService.findMesAnnonces();
+        assertEquals(1, covoiturageService.modifierPlaces(1, request).getNbrPlaceRestante());
+    }
 
-        assertEquals(1, result.size());
+    @Test
+    void annuler_ShouldCancelCarpoolAndPassengerReservations() {
+        ReservationCovoiturage reservation = new ReservationCovoiturage();
+        reservation.setStatut(StatutReservation.PAS_COMMENCEE);
+        when(reservationCovoiturageRepository.findByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(List.of(reservation));
+
+        CovoiturageDTO result = covoiturageService.annuler(1);
+
+        assertEquals(StatutCovoiturage.ANNULE, result.getStatut());
+        assertEquals(StatutReservation.ANNULEE, reservation.getStatut());
+    }
+
+    @Test
+    void annuler_ShouldThrow400_WhenAlreadyStarted() {
+        covoiturage.setStatut(StatutCovoiturage.EN_COURS);
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.annuler(1));
+    }
+
+    @Test
+    void deleteById_ShouldSucceed_WhenNoPassenger() {
+        covoiturageService.deleteById(1);
+        verify(covoiturageRepository).delete(covoiturage);
+    }
+
+    @Test
+    void deleteById_ShouldThrow409_WhenCarpoolHasPassengers() {
+        when(reservationCovoiturageRepository.countByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(1L);
+        assertStatut(HttpStatus.CONFLICT, () -> covoiturageService.deleteById(1));
+        verify(covoiturageRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteById_ShouldThrow400_WhenInProgress() {
+        covoiturage.setStatut(StatutCovoiturage.EN_COURS);
+        assertStatut(HttpStatus.BAD_REQUEST, () -> covoiturageService.deleteById(1));
+    }
+
+    // ---------------------------------------------------------------- scheduler
+
+    @Test
+    void scheduler_ShouldStartCarpoolsWhoseDepartureHasPassed() {
+        covoiturage.setDateHeureDebut(LocalDateTime.now().minusMinutes(10));
+        ReservationCovoiturage reservation = new ReservationCovoiturage();
+        reservation.setStatut(StatutReservation.PAS_COMMENCEE);
+        when(covoiturageRepository.findByStatutAndDateHeureDebutLessThanEqual(eq(StatutCovoiturage.PAS_COMMENCER), any()))
+                .thenReturn(List.of(covoiturage));
+        when(reservationCovoiturageRepository.findByCovoiturageAndStatutIn(covoiturage, List.of(StatutReservation.PAS_COMMENCEE)))
+                .thenReturn(List.of(reservation));
+
+        covoiturageService.mettreAJourStatutsCovoiturages();
+
+        assertEquals(StatutCovoiturage.EN_COURS, covoiturage.getStatut());
+        assertEquals(StatutReservation.COMMENCEE, reservation.getStatut());
+    }
+
+    @Test
+    void scheduler_ShouldFinishCarpoolsAfterEstimatedArrival() {
+        covoiturage.setStatut(StatutCovoiturage.EN_COURS);
+        covoiturage.setDateHeureDebut(LocalDateTime.now().minusHours(2)); // durée 90 min : arrivé
+        ReservationCovoiturage reservation = new ReservationCovoiturage();
+        reservation.setStatut(StatutReservation.COMMENCEE);
+        when(covoiturageRepository.findByStatutAndDateHeureDebutLessThanEqual(eq(StatutCovoiturage.EN_COURS), any()))
+                .thenReturn(List.of(covoiturage));
+        when(reservationCovoiturageRepository.findByCovoiturageAndStatutIn(covoiturage, List.of(StatutReservation.COMMENCEE)))
+                .thenReturn(List.of(reservation));
+
+        covoiturageService.mettreAJourStatutsCovoiturages();
+
+        assertEquals(StatutCovoiturage.TERMINE, covoiturage.getStatut());
+        assertEquals(StatutReservation.TERMINEE, reservation.getStatut());
+    }
+
+    @Test
+    void scheduler_ShouldKeepCarpoolInProgressBeforeArrival() {
+        covoiturage.setStatut(StatutCovoiturage.EN_COURS);
+        covoiturage.setDateHeureDebut(LocalDateTime.now().minusMinutes(30));
+        when(covoiturageRepository.findByStatutAndDateHeureDebutLessThanEqual(eq(StatutCovoiturage.EN_COURS), any()))
+                .thenReturn(List.of(covoiturage));
+
+        covoiturageService.mettreAJourStatutsCovoiturages();
+
+        assertEquals(StatutCovoiturage.EN_COURS, covoiturage.getStatut());
     }
 }

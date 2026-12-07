@@ -55,6 +55,7 @@ class ReservationCovoiturageServiceTest {
         mockCovoiturage.setNbrPlaceRestante(3);
         mockCovoiturage.setNbrPlaceInitial(3);
         mockCovoiturage.setStatut(StatutCovoiturage.PAS_COMMENCER); // Statut valide pour réserver
+        mockCovoiturage.setDateHeureDebut(java.time.LocalDateTime.now().plusDays(2));
         Vehicule vehicule = new Vehicule();
         vehicule.setId(1);
         mockCovoiturage.setVehicule(vehicule);
@@ -335,5 +336,64 @@ class ReservationCovoiturageServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.delete(1));
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
         verify(reservationCovoiturageRepository, never()).deleteById(anyInt());
+    }
+
+    // ---------- nouvelles règles de réservation ----------
+
+    private CreerReservationCovoiturageDTO demandeReservation() {
+        CreerReservationCovoiturageDTO request = new CreerReservationCovoiturageDTO();
+        request.setCovoiturageId(10);
+        return request;
+    }
+
+    @Test
+    void create_ShouldThrow400_WhenUserIsTheDriver() {
+        when(utilisateurContextService.getCurrentUser()).thenReturn(mockCovoiturage.getUtilisateur());
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.create(demandeReservation()));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        verify(reservationCovoiturageRepository, never()).save(any());
+    }
+
+    @Test
+    void create_ShouldThrow409_WhenUserAlreadyBooked() {
+        when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
+        when(reservationCovoiturageRepository.existsByCovoiturageAndUtilisateurAndStatutIn(any(), any(), any()))
+                .thenReturn(true);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.create(demandeReservation()));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
+    }
+
+    @Test
+    void create_ShouldThrow400_WhenCovoiturageIsCancelled() {
+        mockCovoiturage.setStatut(StatutCovoiturage.ANNULE);
+        when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.create(demandeReservation()));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    void create_ShouldThrow400_WhenDepartureHasPassed() {
+        mockCovoiturage.setDateHeureDebut(java.time.LocalDateTime.now().minusMinutes(5));
+        when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
+
+        assertThrows(ResponseStatusException.class, () -> service.create(demandeReservation()));
+    }
+
+    @Test
+    void annuler_ShouldThrow400_WhenReservationAlreadyStarted() {
+        mockReservation.setStatut(StatutReservation.COMMENCEE);
+        when(reservationCovoiturageRepository.findById(1)).thenReturn(Optional.of(mockReservation));
+        when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.annuler(demandeAnnulation()));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
     }
 }
