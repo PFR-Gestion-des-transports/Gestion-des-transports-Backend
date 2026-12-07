@@ -11,6 +11,7 @@ import gestiontransports.dto.covoiturage.ModifierPlacesCovoiturageDTO;
 import gestiontransports.model.Vehicule;
 import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.adapter.AdresseAdapter;
+import gestiontransports.dto.adresse.AdresseInputDTO;
 import gestiontransports.dto.covoiturage.CreerCovoiturageRequest;
 import gestiontransports.dto.covoiturage.ModifierCovoiturageDTO;
 import gestiontransports.aop.RequiresAdminOrSelf;
@@ -152,33 +153,18 @@ public class CovoiturageService {
         }
 
         if(isBeetwenOneDay(covoiturage.getDateHeureDebut())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Impossible de modifier un covoiturage déjà commencé");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Impossible de modifier un covoiturage moins de 24 heures avant son départ");
         }
 
-        covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
-        covoiturage.setDateHeureDebut(request.getDateHeureDebut());
-
-        covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
-        covoiturage.setDateHeureDebut(request.getDateHeureDebut());
-
-        Adresse depart = adresseRepository
-        .findByVilleAndRueAndNumeroRue(
-            request.getAdresseDepart().getVille(),
-            request.getAdresseDepart().getRue(),
-            request.getAdresseDepart().getNumeroRue())
-        .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(request.getAdresseDepart())));
-
-        Adresse arrivee = adresseRepository
-        .findByVilleAndRueAndNumeroRue(
-            request.getAdresseArrivee().getVille(),
-            request.getAdresseArrivee().getRue(),
-            request.getAdresseArrivee().getNumeroRue())
-        .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(request.getAdresseArrivee())));
-
         Vehicule vehicule = vehiculeRepository.findById(request.getVehiculeId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));       
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
 
-        if(isAlreadyUseCar(vehicule, request.getDateHeureDebut())) {
+        // Contrôles faits AVANT de modifier l'entité : une entité managée modifiée est flushée par Hibernate
+        // avant la requête de vérification, qui retrouvait alors le covoiturage lui-même.
+        // On exclut aussi explicitement le covoiturage courant de la recherche.
+        if (covoiturageRepository.existsAutreCovoiturageAvecVehiculeEtDate(
+                vehicule.getId(), request.getDateHeureDebut(), covoiturage.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule est déjà utilisé pour un covoiturage à cette date et heure");
         }
 
@@ -187,12 +173,45 @@ public class CovoiturageService {
                     "Le nombre de places initial ne peut pas dépasser la capacité du véhicule (" + vehicule.getNombreDePlace() + ")");
         }
 
+        // Les places déjà réservées sont conservées : les places restantes sont recalculées.
+        int placesReservees = covoiturage.getNbrPlaceInitial() - covoiturage.getNbrPlaceRestante();
+        if (request.getNbrPlaceInitial() < placesReservees) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le nombre de places ne peut pas être inférieur au nombre de places déjà réservées (" + placesReservees + ")");
+        }
+
+        Adresse depart = trouverOuCreerAdresse(request.getAdresseDepart());
+        Adresse arrivee = trouverOuCreerAdresse(request.getAdresseArrivee());
+
+        covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
+        covoiturage.setNbrPlaceRestante(request.getNbrPlaceInitial() - placesReservees);
+        covoiturage.setDateHeureDebut(request.getDateHeureDebut());
         covoiturage.setAdresseDepart(depart);
         covoiturage.setAdresseArrivee(arrivee);
         covoiturage.setVehicule(vehicule);
         covoiturage.setStatut(request.getStatut());
         Covoiturage updated = covoiturageRepository.save(covoiturage);
         return CovoiturageAdapter.toDTO(updated);
+    }
+
+    /**
+     * Retourne les annonces de covoiturage publiées par l'utilisateur connecté,
+     * de la plus récente à la plus ancienne date de départ.
+     *
+     * @return la liste des covoiturages dont l'utilisateur courant est le conducteur
+     */
+    public List<CovoiturageDTO> findMesAnnonces() {
+        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
+        return covoiturageRepository.findByUtilisateurOrderByDateHeureDebutDesc(utilisateur)
+                .stream()
+                .map(CovoiturageAdapter::toDTO)
+                .toList();
+    }
+
+    private Adresse trouverOuCreerAdresse(AdresseInputDTO adresse) {
+        return adresseRepository
+                .findByVilleAndRueAndNumeroRue(adresse.getVille(), adresse.getRue(), adresse.getNumeroRue())
+                .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(adresse)));
     }
 
     /**

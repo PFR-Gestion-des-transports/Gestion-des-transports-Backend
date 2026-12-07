@@ -24,6 +24,9 @@ public class UtilisateurAdapter {
         dto.setNom(utilisateur.getNom());
         dto.setEmail(utilisateur.getEmail());
         dto.setAdresse(AdresseAdapter.toDTO(utilisateur.getAdresse()));
+        if (utilisateur.getRoles() != null) {
+            dto.setRoles(utilisateur.getRoles().stream().sorted().toList());
+        }
         return dto;
     }
 }

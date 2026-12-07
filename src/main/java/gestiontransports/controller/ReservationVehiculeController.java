@@ -25,6 +25,17 @@ public class ReservationVehiculeController {
     }
 
     /**
+     * Liste toutes les réservations de véhicule de service de l'utilisateur connecté,
+     * de la plus récente à la plus ancienne.
+     *
+     * @return 200 avec la liste de ses réservations
+     */
+    @GetMapping("/mes-reservations")
+    public ResponseEntity<List<ReservationVehiculeDTO>> findMesReservations() {
+        return ResponseEntity.ok(reservationVehiculeService.findMesReservations());
+    }
+
+    /**
      * Retourne les réservations actives (non terminées, non annulées) pour un véhicule donné.
      *
      * @param vehiculeId l'identifiant du véhicule

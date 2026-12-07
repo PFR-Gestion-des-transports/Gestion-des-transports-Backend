@@ -1,6 +1,10 @@
 package gestiontransports.dto.utilisateur;
 
 import gestiontransports.dto.adresse.AdresseOutputDTO;
+import gestiontransports.enums.Role;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * DTO de sortie représentant un utilisateur exposé dans les réponses de l'API,
@@ -13,6 +17,7 @@ public class UtilisateurDTO {
     private String nom;
     private String email;
     private AdresseOutputDTO adresse;
+    private List<Role> roles = new ArrayList<>();
 
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
@@ -28,4 +33,7 @@ public class UtilisateurDTO {
 
     public AdresseOutputDTO getAdresse() { return adresse; }
     public void setAdresse(AdresseOutputDTO adresse) { this.adresse = adresse; }
+
+    public List<Role> getRoles() { return new ArrayList<>(roles); }
+    public void setRoles(List<Role> roles) { this.roles = roles == null ? new ArrayList<>() : new ArrayList<>(roles); }
 }

@@ -26,11 +26,14 @@ public class UtilisateurService {
 
     private final UtilisateurRepository utilisateurRepository;
     private final AdresseRepository adresseRepository;
+    private final UtilisateurContextService utilisateurContextService;
 
     public UtilisateurService(UtilisateurRepository utilisateurRepository,
-                              AdresseRepository adresseRepository) {
+                              AdresseRepository adresseRepository,
+                              UtilisateurContextService utilisateurContextService) {
         this.utilisateurRepository = utilisateurRepository;
         this.adresseRepository = adresseRepository;
+        this.utilisateurContextService = utilisateurContextService;
     }
 
     /**
@@ -44,6 +47,15 @@ public class UtilisateurService {
                 .stream()
                 .map(UtilisateurAdapter::toDTO)
                 .toList();
+    }
+
+    /**
+     * Retourne le profil de l'utilisateur connecté.
+     *
+     * @return le profil de l'utilisateur authentifié
+     */
+    public UtilisateurDTO findMe() {
+        return UtilisateurAdapter.toDTO(utilisateurContextService.getCurrentUser());
     }
 
     /**

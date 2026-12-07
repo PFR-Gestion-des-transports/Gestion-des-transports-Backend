@@ -75,4 +75,23 @@ public interface ReservationVehiculeRepository extends JpaRepository<Reservation
     int terminerReservationsEchues(@Param("now") LocalDateTime now,
                                    @Param("source") StatutReservation source,
                                    @Param("cible") StatutReservation cible);
+
+    /**
+     * Retourne les réservations d'un véhicule dans les statuts donnés, SANS verrou.
+     * À utiliser pour les consultations (recherche de véhicules disponibles) ; la variante
+     * verrouillée {@link #findByVehiculeAndStatutReservationIn} reste réservée aux écritures.
+     *
+     * @param vehicule le véhicule
+     * @param statuts  les statuts recherchés
+     * @return la liste des réservations correspondantes
+     */
+    List<ReservationVehicule> findAllByVehiculeAndStatutReservationIn(Vehicule vehicule, List<StatutReservation> statuts);
+
+    /**
+     * Retourne toutes les réservations d'un utilisateur, de la plus récente à la plus ancienne.
+     *
+     * @param utilisateur l'utilisateur
+     * @return la liste de ses réservations
+     */
+    List<ReservationVehicule> findByUtilisateurOrderByDateHeureDebutDesc(Utilisateur utilisateur);
 }

@@ -43,4 +43,12 @@ public interface VehiculeRepository extends JpaRepository<Vehicule, Integer> {
      * @return {@code true} si un autre véhicule a la même immatriculation, {@code false} sinon
      */
     boolean existsByImmatriculationAndIdNot(String immatriculation, Integer id);
+
+    /**
+     * Retourne les véhicules de service dans un statut donné.
+     *
+     * @param statutVehicule le statut recherché
+     * @return la liste des véhicules de service correspondants
+     */
+    List<Vehicule> findByEstVehiculeServiceTrueAndStatutVehicule(StatutVehicule statutVehicule);
 }

@@ -11,6 +11,7 @@ import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
 import gestiontransports.aop.RequiresAdminOrSelf;
 import gestiontransports.repository.VehiculeRepository;
+import gestiontransports.security.SecurityUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -110,6 +111,29 @@ public class VehiculeService {
     }
 
     /**
+     * Liste les véhicules de service en état {@code EN_SERVICE}. Si une période est fournie,
+     * ne conserve que les véhicules sans réservation active qui la chevauche.
+     *
+     * @param dateDebut début de la période (optionnel)
+     * @param dateFin   fin de la période (optionnel)
+     * @return la liste des véhicules de service disponibles
+     * @throws ResponseStatusException 400 si une seule des deux dates est fournie ou si la fin précède le début
+     */
+    public List<VehiculeDTO> findVehiculesService(LocalDateTime dateDebut, LocalDateTime dateFin) {
+        if ((dateDebut == null) != (dateFin == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "dateDebut et dateFin doivent être fournies ensemble");
+        }
+        if (dateDebut != null && !dateFin.isAfter(dateDebut)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "dateFin doit être postérieure à dateDebut");
+        }
+        return vehiculeRepository.findByEstVehiculeServiceTrueAndStatutVehicule(StatutVehicule.EN_SERVICE)
+                .stream()
+                .filter(v -> dateDebut == null || reservationVehiculeService.estDisponible(v, dateDebut, dateFin))
+                .map(VehiculeAdapter::toDTO)
+                .toList();
+    }
+
+    /**
      * Retourne le détail d'un véhicule identifié par son identifiant.
      * L'accès est autorisé uniquement si l'appelant est administrateur ou s'il est le propriétaire du véhicule.
      *
@@ -118,10 +142,14 @@ public class VehiculeService {
      * @throws org.springframework.web.server.ResponseStatusException 404 si le véhicule n'existe pas,
      *         403 si l'appelant n'est pas autorisé à consulter ce véhicule
      */
-    @RequiresAdminOrSelf(entity = Vehicule.class)
     public VehiculeDTO findById(int id) {
         Vehicule vehicule = vehiculeRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
+        // Un véhicule de service est consultable par tous (pour pouvoir le réserver) ;
+        // un véhicule personnel reste réservé à son propriétaire et à l'administrateur.
+        if (!vehicule.isEstVehiculeService() && !SecurityUtils.isUserAuthorizedAdminAndSelf(vehicule.getUtilisateur())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès interdit");
+        }
         return VehiculeAdapter.toDTO(vehicule);
     }
 
