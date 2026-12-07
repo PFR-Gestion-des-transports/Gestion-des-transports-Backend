@@ -1,6 +1,8 @@
 package gestiontransports.controller;
 
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
+import gestiontransports.dto.vehicule.VehiculeDTO;
+import gestiontransports.enums.StatutVehicule;
 import gestiontransports.security.JwtUtil;
 import gestiontransports.security.UserDetailsServiceImpl;
 import gestiontransports.service.ReservationVehiculeService;
@@ -24,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Vérifie le routage des routes ajoutées pour le front (/me, /vehicules/service, mes-reservations).
+ * Vérifie le routage des routes ajoutées pour le front (/me, /vehicules/service, /vehicules/mes-vehicules, mes-reservations).
  */
 @WebMvcTest(controllers = {UtilisateurController.class, VehiculeController.class, ReservationVehiculeController.class})
 @AutoConfigureMockMvc(addFilters = false)
@@ -60,6 +62,21 @@ class NouvellesRoutesControllerTest {
         mockMvc.perform(get("/utilisateurs/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(7));
+    }
+
+    @Test
+    void mesVehicules_ShouldReturnPersonalVehicles_AndNotBeCapturedByIdRoute() throws Exception {
+        VehiculeDTO enReparation = new VehiculeDTO();
+        enReparation.setId(12);
+        enReparation.setStatutVehicule(StatutVehicule.EN_REPARATION);
+        when(vehiculeService.findMesVehicules()).thenReturn(List.of(enReparation));
+
+        mockMvc.perform(get("/vehicules/mes-vehicules"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(12))
+                .andExpect(jsonPath("$[0].statutVehicule").value("EN_REPARATION"));
+
+        verify(vehiculeService).findMesVehicules();
     }
 
     @Test

@@ -40,12 +40,24 @@ public interface VehiculeRepository extends JpaRepository<Vehicule, Integer> {
      * Utilisé notamment pour lister les véhicules disponibles pour un covoiturage.
      *
      * @param utilisateur        le propriétaire du véhicule
-     * @param statutVehicule     le statut souhaité (ex. : DISPONIBLE)
+     * @param statutVehicule     le statut souhaité (ex. : EN_SERVICE)
      * @param estVehiculeService {@code true} pour les véhicules de service, {@code false} pour les personnels
      * @return la liste des véhicules correspondant aux critères, vide si aucun résultat
      */
-    @Query("SELECT v FROM Vehicule v WHERE v.utilisateur = ?1 AND v.statutVehicule = ?2 AND v.estVehiculeService = ?3 AND v.estSupprime = false")
-    List<Vehicule> findByUtilisateurAndStatutVehiculeAndEstVehiculeService(Utilisateur utilisateur, StatutVehicule statutVehicule, Boolean estVehiculeService);
+    @Query("SELECT v FROM Vehicule v WHERE v.utilisateur = ?1 AND v.statutVehicule = ?2 AND v.estVehiculeService = ?3"
+            + " AND v.estSupprime = false")
+    List<Vehicule> findByUtilisateurAndStatutVehiculeAndEstVehiculeService(
+            Utilisateur utilisateur, StatutVehicule statutVehicule, Boolean estVehiculeService);
+
+    /**
+     * Retourne tous les véhicules personnels non supprimés d'un utilisateur, quel que soit leur statut,
+     * du plus ancien au plus récent.
+     *
+     * @param utilisateur le propriétaire
+     * @return ses véhicules personnels, vide s'il n'en a aucun
+     */
+    @Query("SELECT v FROM Vehicule v WHERE v.utilisateur = ?1 AND v.estVehiculeService = false AND v.estSupprime = false ORDER BY v.id")
+    List<Vehicule> findPersonnelsByUtilisateur(Utilisateur utilisateur);
 
     /**
      * Vérifie si un véhicule avec cette immatriculation existe déjà en base.
