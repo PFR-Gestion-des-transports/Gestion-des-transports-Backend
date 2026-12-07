@@ -250,7 +250,7 @@ pas une correction au passage.
 
 ### Style
 
-- 11 imports avec `*` (`import org.springframework.web.bind.annotation.*;`…), 3 lignes de plus
+- 10 imports avec `*` (`import org.springframework.web.bind.annotation.*;`…), 3 lignes de plus
   de 150 caractères, 2 lignes avec plusieurs instructions, mauvaise indentation de
   `ReservationCovoiturageController.findById` : voir le rapport Checkstyle
   (`mvn checkstyle:checkstyle`, puis `target/checkstyle-result.xml`).

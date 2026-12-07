@@ -103,6 +103,20 @@ public class VehiculeService {
     }
 
     /**
+     * Retourne tous les véhicules personnels de l'utilisateur connecté, quel que soit leur statut
+     * (en service, en réparation, hors service), sans les véhicules supprimés.
+     *
+     * @return la liste des véhicules personnels de l'utilisateur connecté
+     */
+    public List<VehiculeDTO> findMesVehicules() {
+        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
+        return vehiculeRepository.findPersonnelsByUtilisateur(utilisateur)
+                .stream()
+                .map(VehiculeAdapter::toDTO)
+                .toList();
+    }
+
+    /**
      * Retourne les véhicules personnels EN_SERVICE appartenant à l'utilisateur connecté,
      * disponibles pour être associés à un covoiturage.
      *
