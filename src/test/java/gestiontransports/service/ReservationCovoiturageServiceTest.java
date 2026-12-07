@@ -304,7 +304,20 @@ class ReservationCovoiturageServiceTest {
         service.delete(1);
 
         assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
-        verify(reservationCovoiturageRepository, times(1)).deleteById(1);
+        assertEquals(StatutReservation.ANNULEE, mockReservation.getStatut());
+        assertTrue(mockReservation.isEstSupprime());
+        verify(reservationCovoiturageRepository, never()).deleteById(anyInt());
+    }
+
+    @Test
+    void delete_ShouldThrow400_WhenTripIsInProgress() {
+        mockReservation.setStatut(StatutReservation.COMMENCEE);
+        when(reservationCovoiturageRepository.findById(1)).thenReturn(Optional.of(mockReservation));
+        when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.delete(1));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertFalse(mockReservation.isEstSupprime());
     }
 
     @Test
@@ -317,7 +330,7 @@ class ReservationCovoiturageServiceTest {
         service.delete(1);
 
         assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
-        verify(reservationCovoiturageRepository, times(1)).deleteById(1);
+        assertTrue(mockReservation.isEstSupprime());
     }
 
     @Test
@@ -326,7 +339,7 @@ class ReservationCovoiturageServiceTest {
         when(utilisateurContextService.getCurrentUser()).thenReturn(autreUtilisateur);
 
         assertThrows(ResponseStatusException.class, () -> service.delete(1));
-        verify(reservationCovoiturageRepository, never()).deleteById(anyInt());
+        assertFalse(mockReservation.isEstSupprime());
     }
 
     @Test

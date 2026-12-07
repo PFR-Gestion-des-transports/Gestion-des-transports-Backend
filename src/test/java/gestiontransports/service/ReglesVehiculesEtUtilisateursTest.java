@@ -1,8 +1,10 @@
 package gestiontransports.service;
 
+import gestiontransports.dto.reservationvehicule.ModifierReservationVehiculeDTO;
 import gestiontransports.dto.reservationvehicule.ReserverVehiculeServiceDTO;
 import gestiontransports.dto.vehicule.ModifierStatutVehiculeRequestDTO;
 import gestiontransports.enums.Role;
+import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.enums.StatutReservation;
 import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Covoiturage;
@@ -30,6 +32,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -67,12 +71,15 @@ class ReglesVehiculesEtUtilisateursTest {
         reservationCovoiturageRepository = mock(ReservationCovoiturageRepository.class);
         utilisateurContextService = mock(UtilisateurContextService.class);
 
+        AnnulationCovoiturageService annulationCovoiturageService =
+                new AnnulationCovoiturageService(covoiturageRepository, reservationCovoiturageRepository);
         reservationVehiculeService = new ReservationVehiculeService(
-                reservationVehiculeRepository, vehiculeRepository, utilisateurContextService);
-        vehiculeService = new VehiculeService(
-                vehiculeRepository, reservationVehiculeService, utilisateurContextService, covoiturageRepository);
+                reservationVehiculeRepository, vehiculeRepository, utilisateurContextService, annulationCovoiturageService);
+        vehiculeService = new VehiculeService(vehiculeRepository, reservationVehiculeService,
+                utilisateurContextService, covoiturageRepository, annulationCovoiturageService);
         utilisateurService = new UtilisateurService(utilisateurRepository, mock(AdresseRepository.class),
-                utilisateurContextService, vehiculeRepository, covoiturageRepository, reservationCovoiturageRepository);
+                utilisateurContextService, vehiculeRepository, covoiturageRepository, reservationCovoiturageRepository,
+                reservationVehiculeRepository);
 
         admin = new Utilisateur();
         admin.setId(1);
@@ -123,11 +130,12 @@ class ReglesVehiculesEtUtilisateursTest {
 
     @Test
     void supprimerVehiculeUtiliseParUnCovoiturage_ShouldThrow409() {
-        when(covoiturageRepository.existsByVehicule(vehiculeService1)).thenReturn(true);
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehiculeService1), anyList()))
+                .thenReturn(List.of(covoiturage(vehiculeService1, admin, LocalDateTime.now().plusDays(2))));
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> vehiculeService.deleteById(10));
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
-        verify(vehiculeRepository, never()).delete(any());
+        assertFalse(vehiculeService1.isEstSupprime());
     }
 
     @Test
@@ -158,6 +166,126 @@ class ReglesVehiculesEtUtilisateursTest {
         utilisateurService.deleteById(5);
 
         assertEquals(2, covoiturage.getNbrPlaceRestante());
-        verify(utilisateurRepository).delete(cible);
+        assertEquals(StatutReservation.ANNULEE, reservation.getStatut());
+        assertTrue(cible.isEstSupprime());
+        verify(utilisateurRepository).save(cible);
+        verify(utilisateurRepository, never()).delete(any());
+    }
+
+    @Test
+    void supprimerUtilisateur_ShouldCancelHisServiceVehicleBookings() {
+        Utilisateur cible = new Utilisateur();
+        cible.setId(5);
+        ReservationVehicule reservation = new ReservationVehicule();
+        reservation.setStatutReservation(StatutReservation.PAS_COMMENCEE);
+        when(utilisateurRepository.findById(5)).thenReturn(Optional.of(cible));
+        when(reservationVehiculeRepository.findByUtilisateurAndStatutReservationIn(eq(cible), anyList()))
+                .thenReturn(List.of(reservation));
+
+        utilisateurService.deleteById(5);
+
+        assertEquals(StatutReservation.ANNULEE, reservation.getStatutReservation());
+    }
+
+    @Test
+    void supprimerVehiculeSansActivite_ShouldMarkItDeletedAndKeepIt() {
+        vehiculeService.deleteById(10);
+
+        assertTrue(vehiculeService1.isEstSupprime());
+        verify(vehiculeRepository).save(vehiculeService1);
+        verify(vehiculeRepository, never()).delete(any());
+    }
+
+    // ---------------------------------------------------------------- covoiturages sans véhicule
+
+    private Covoiturage covoiturage(Vehicule vehicule, Utilisateur conducteur, LocalDateTime depart) {
+        Covoiturage c = new Covoiturage();
+        c.setVehicule(vehicule);
+        c.setUtilisateur(conducteur);
+        c.setDateHeureDebut(depart);
+        c.setDureeMinutes(60);
+        c.setNbrPlaceInitial(3);
+        c.setNbrPlaceRestante(1);
+        c.setStatut(StatutCovoiturage.PAS_COMMENCER);
+        return c;
+    }
+
+    @Test
+    void passerVehiculePersoHorsService_ShouldCancelItsUpcomingCarpoolsAndBookings() {
+        Vehicule perso = new Vehicule();
+        perso.setId(20);
+        perso.setEstVehiculeService(false);
+        perso.setStatutVehicule(StatutVehicule.EN_SERVICE);
+        perso.setUtilisateur(admin);
+        when(vehiculeRepository.findById(20)).thenReturn(Optional.of(perso));
+        Covoiturage trajet = covoiturage(perso, admin, LocalDateTime.now().plusDays(2));
+        ReservationCovoiturage passager = new ReservationCovoiturage();
+        passager.setStatut(StatutReservation.PAS_COMMENCEE);
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(perso), anyList())).thenReturn(List.of(trajet));
+        when(reservationCovoiturageRepository.findByCovoiturageAndStatutIn(eq(trajet), anyList())).thenReturn(List.of(passager));
+        ModifierStatutVehiculeRequestDTO request = new ModifierStatutVehiculeRequestDTO();
+        request.setStatutVehicule(StatutVehicule.HORS_SERVICE);
+
+        vehiculeService.modifierStatut(20, request);
+
+        assertEquals(StatutCovoiturage.ANNULE, trajet.getStatut());
+        assertEquals(3, trajet.getNbrPlaceRestante());
+        assertEquals(StatutReservation.ANNULEE, passager.getStatut());
+        verify(reservationVehiculeRepository, never()).findAllByVehiculeAndStatutReservationIn(any(), anyList());
+    }
+
+    @Test
+    void passerVehiculeServiceEnReparation_ShouldCancelCarpoolsUsingIt() {
+        Covoiturage trajet = covoiturage(vehiculeService1, admin, LocalDateTime.now().plusDays(2));
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehiculeService1), anyList())).thenReturn(List.of(trajet));
+        ModifierStatutVehiculeRequestDTO request = new ModifierStatutVehiculeRequestDTO();
+        request.setStatutVehicule(StatutVehicule.EN_REPARATION);
+
+        vehiculeService.modifierStatut(10, request);
+
+        assertEquals(StatutCovoiturage.ANNULE, trajet.getStatut());
+    }
+
+    private ReservationVehicule reservationService(LocalDateTime debut, LocalDateTime fin) {
+        ReservationVehicule reservation = new ReservationVehicule();
+        reservation.setId(7);
+        reservation.setUtilisateur(admin);
+        reservation.setVehicule(vehiculeService1);
+        reservation.setDateHeureDebut(debut);
+        reservation.setDateHeureFin(fin);
+        reservation.setStatutReservation(StatutReservation.PAS_COMMENCEE);
+        when(reservationVehiculeRepository.findById(7)).thenReturn(Optional.of(reservation));
+        return reservation;
+    }
+
+    @Test
+    void annulerReservationVehiculeService_ShouldCancelOnlyCarpoolsItCovered() {
+        LocalDateTime debut = LocalDateTime.now().plusDays(2);
+        reservationService(debut, debut.plusDays(2));
+        Covoiturage couvert = covoiturage(vehiculeService1, admin, debut.plusHours(3));
+        Covoiturage apres = covoiturage(vehiculeService1, admin, debut.plusDays(5));
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehiculeService1), anyList()))
+                .thenReturn(List.of(couvert, apres));
+
+        reservationVehiculeService.annuler(7);
+
+        assertEquals(StatutCovoiturage.ANNULE, couvert.getStatut());
+        assertEquals(StatutCovoiturage.PAS_COMMENCER, apres.getStatut());
+    }
+
+    @Test
+    void modifierReservationVehiculeService_ShouldThrow409_WhenACarpoolWouldNoLongerBeCovered() {
+        LocalDateTime debut = LocalDateTime.now().plusDays(2);
+        reservationService(debut, debut.plusDays(3));
+        Covoiturage couvert = covoiturage(vehiculeService1, admin, debut.plusDays(2));
+        when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehiculeService1), anyList())).thenReturn(List.of(couvert));
+        ModifierReservationVehiculeDTO request = new ModifierReservationVehiculeDTO();
+        request.setDateHeureDebut(debut);
+        request.setDateHeureFin(debut.plusDays(1));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> reservationVehiculeService.update(7, request));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(reservationVehiculeRepository, never()).save(any());
     }
 }

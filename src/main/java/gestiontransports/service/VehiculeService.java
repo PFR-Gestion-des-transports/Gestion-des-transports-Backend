@@ -6,6 +6,7 @@ import gestiontransports.dto.vehicule.ModifierStatutVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.ModifierVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.VehiculeDTO;
 import gestiontransports.enums.Motorisation;
+import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
@@ -34,15 +35,18 @@ public class VehiculeService {
     private final ReservationVehiculeService reservationVehiculeService;
     private final UtilisateurContextService utilisateurContextService;
     private final CovoiturageRepository covoiturageRepository;
+    private final AnnulationCovoiturageService annulationCovoiturageService;
 
     public VehiculeService(VehiculeRepository vehiculeRepository,
                            ReservationVehiculeService reservationVehiculeService,
                            UtilisateurContextService utilisateurContextService,
-                           CovoiturageRepository covoiturageRepository) {
+                           CovoiturageRepository covoiturageRepository,
+                           AnnulationCovoiturageService annulationCovoiturageService) {
         this.vehiculeRepository = vehiculeRepository;
         this.reservationVehiculeService = reservationVehiculeService;
         this.utilisateurContextService = utilisateurContextService;
         this.covoiturageRepository = covoiturageRepository;
+        this.annulationCovoiturageService = annulationCovoiturageService;
     }
 
     /**
@@ -219,38 +223,45 @@ public class VehiculeService {
     }
 
     /**
-     * Supprime définitivement un véhicule.
+     * Supprime un véhicule par suppression logique : il reste en base pour l'historique
+     * des covoiturages et réservations passés, mais n'apparaît plus dans l'application.
      * La suppression est autorisée uniquement si l'appelant est administrateur ou s'il est le propriétaire du véhicule.
      *
      * @param id l'identifiant du véhicule à supprimer
      * @throws org.springframework.web.server.ResponseStatusException 404 si le véhicule est introuvable,
      *         403 si l'appelant n'est pas autorisé à supprimer ce véhicule,
-     *         409 si le véhicule possède des réservations actives ou est utilisé par des covoiturages
+     *         409 si le véhicule a des réservations ou des covoiturages à venir ou en cours
      */
     @RequiresAdminOrSelf(entity = Vehicule.class)
     @Transactional
     public void deleteById(int id) {
         if (!reservationVehiculeService.findActivesByVehiculeId(id).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Impossible de supprimer un véhicule ayant des réservations actives");
+                    "Impossible de supprimer un véhicule ayant des réservations actives : passez-le hors service pour les annuler");
         }
 
         Vehicule vehicule = vehiculeRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
-        if (covoiturageRepository.existsByVehicule(vehicule)) {
+        if (!covoiturageRepository.findByVehiculeAndStatutIn(vehicule,
+                List.of(StatutCovoiturage.PAS_COMMENCER, StatutCovoiturage.EN_COURS)).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Impossible de supprimer un véhicule utilisé par des covoiturages : passez-le hors service");
+                    "Impossible de supprimer un véhicule utilisé par des covoiturages à venir ou en cours : passez-le hors service pour les annuler");
         }
 
-        vehiculeRepository.delete(vehicule);
+        vehicule.marquerSupprime();
+        vehiculeRepository.save(vehicule);
     }
 
     /**
-     * Un véhicule de service qui n'est plus en service ne peut plus être utilisé :
-     * ses réservations non commencées sont annulées.
+     * Un véhicule qui n'est plus en service ne peut plus être utilisé : les covoiturages non commencés
+     * qui l'utilisent sont annulés et, pour un véhicule de service, ses réservations non commencées aussi.
      */
     private void annulerReservationsSiIndisponible(Vehicule vehicule) {
-        if (vehicule.isEstVehiculeService() && vehicule.getStatutVehicule() != StatutVehicule.EN_SERVICE) {
+        if (vehicule.getStatutVehicule() == StatutVehicule.EN_SERVICE) {
+            return;
+        }
+        annulationCovoiturageService.annulerCovoituragesDuVehicule(vehicule);
+        if (vehicule.isEstVehiculeService()) {
             reservationVehiculeService.annulerReservationsNonCommencees(vehicule);
         }
     }

@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -119,6 +121,11 @@ class CovoiturageServiceTest {
             return enregistre;
         });
         when(covoiturageRepository.findByVehiculeAndStatutIn(eq(vehicule), anyCollection())).thenReturn(List.of());
+
+        // Service d'annulation réel (il ne dépend que de mocks) pour vérifier ses effets.
+        covoiturageService = new CovoiturageService(covoiturageRepository, adresseRepository, vehiculeRepository,
+                reservationCovoiturageRepository, reservationVehiculeRepository, utilisateurContextService,
+                new AnnulationCovoiturageService(covoiturageRepository, reservationCovoiturageRepository));
     }
 
     private AdresseInputDTO adresseInput() {
@@ -314,6 +321,15 @@ class CovoiturageServiceTest {
         assertEquals("Impossible de modifier un covoiturage moins de 24 heures avant son départ", ex.getReason());
     }
 
+    @Test
+    void update_ShouldThrow400_WhenNewDepartureIsWithin24Hours() {
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> covoiturageService.update(1,
+                remplir(new ModifierCovoiturageDTO(), 3, LocalDateTime.now().plusHours(10))));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("Le nouveau départ doit être au moins 24 heures après maintenant", ex.getReason());
+        verify(covoiturageRepository, never()).save(any());
+    }
+
     // ---------------------------------------------------------------- places, annulation, suppression
 
     @Test
@@ -355,14 +371,17 @@ class CovoiturageServiceTest {
     @Test
     void deleteById_ShouldSucceed_WhenNoPassenger() {
         covoiturageService.deleteById(1);
-        verify(covoiturageRepository).delete(covoiturage);
+        assertTrue(covoiturage.isEstSupprime());
+        assertNotNull(covoiturage.getDateSuppression());
+        verify(covoiturageRepository).save(covoiturage);
+        verify(covoiturageRepository, never()).delete(any());
     }
 
     @Test
     void deleteById_ShouldThrow409_WhenCarpoolHasPassengers() {
         when(reservationCovoiturageRepository.countByCovoiturageAndStatutIn(eq(covoiturage), any())).thenReturn(1L);
         assertStatut(HttpStatus.CONFLICT, () -> covoiturageService.deleteById(1));
-        verify(covoiturageRepository, never()).delete(any());
+        assertFalse(covoiturage.isEstSupprime());
     }
 
     @Test

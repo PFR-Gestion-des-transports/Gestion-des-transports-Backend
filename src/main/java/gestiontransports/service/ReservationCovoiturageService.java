@@ -154,21 +154,28 @@ public class ReservationCovoiturageService {
     }
 
     /**
-     * Supprime une réservation. La place n'est rendue que si la réservation était encore active,
-     * pour ne pas la rendre une deuxième fois après une annulation.
+     * Supprime une réservation par suppression logique (elle reste en base pour l'historique).
+     * Une réservation encore active est d'abord annulée et sa place rendue ; une réservation déjà annulée
+     * ne rend pas sa place une deuxième fois.
      *
      * @param id l'identifiant de la réservation
-     * @throws ResponseStatusException 404 si introuvable, 403 si ce n'est pas la réservation de l'utilisateur
+     * @throws ResponseStatusException 404 si introuvable, 403 si ce n'est pas la réservation de l'utilisateur,
+     *                                 400 si le trajet est en cours
      */
     @Transactional
     public void delete(int id) {
         ReservationCovoiturage reservation = trouverReservation(id);
         verifierPassagerOuAdmin(reservation);
 
+        if (reservation.getStatut() == StatutReservation.COMMENCEE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Impossible de supprimer une réservation en cours");
+        }
         if (estActive(reservation)) {
+            reservation.setStatut(StatutReservation.ANNULEE);
             rendrePlace(reservation.getCovoiturage());
         }
-        reservationCovoiturageRepository.deleteById(id);
+        reservation.marquerSupprime();
+        reservationCovoiturageRepository.save(reservation);
     }
 
     private ReservationCovoiturage trouverReservation(int id) {

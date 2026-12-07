@@ -35,13 +35,16 @@ public class ReservationVehiculeService {
     private final ReservationVehiculeRepository reservationVehiculeRepository;
     private final VehiculeRepository vehiculeRepository;
     private final UtilisateurContextService utilisateurContextService;
+    private final AnnulationCovoiturageService annulationCovoiturageService;
 
     public ReservationVehiculeService(ReservationVehiculeRepository reservationVehiculeRepository,
                                       VehiculeRepository vehiculeRepository,
-                                      UtilisateurContextService utilisateurContextService) {
+                                      UtilisateurContextService utilisateurContextService,
+                                      AnnulationCovoiturageService annulationCovoiturageService) {
         this.reservationVehiculeRepository = reservationVehiculeRepository;
         this.vehiculeRepository = vehiculeRepository;
         this.utilisateurContextService = utilisateurContextService;
+        this.annulationCovoiturageService = annulationCovoiturageService;
     }
 
     /**
@@ -112,14 +115,6 @@ public class ReservationVehiculeService {
     }
 
     /**
-     * Retourne les réservations actives (statut {@code PAS_COMMENCEE} ou {@code COMMENCEE})
-     * pour le véhicule identifié.
-     *
-     * @param vehiculeId l'identifiant du véhicule
-     * @return la liste des DTOs de réservations actives
-     * @throws ResponseStatusException 404 si le véhicule est introuvable
-     */
-        /**
      * Indique si un véhicule n'a aucune réservation active chevauchant la période donnée.
      * Lecture sans verrou, destinée à la recherche de véhicules disponibles.
      *
@@ -165,7 +160,15 @@ public class ReservationVehiculeService {
                 .toList();
     }
 
-public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
+    /**
+     * Retourne les réservations actives (statut {@code PAS_COMMENCEE} ou {@code COMMENCEE})
+     * pour le véhicule identifié.
+     *
+     * @param vehiculeId l'identifiant du véhicule
+     * @return la liste des DTOs de réservations actives
+     * @throws ResponseStatusException 404 si le véhicule est introuvable
+     */
+    public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
         Vehicule vehicule = vehiculeRepository.findById(vehiculeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
 
@@ -184,7 +187,8 @@ public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
      * @param request le DTO contenant les nouvelles dates
      * @return le DTO de la réservation mise à jour
      * @throws ResponseStatusException 404 si la réservation ou l'utilisateur est introuvable,
-     *                                 403 si l'accès est interdit, 400 si les règles métier sont violées
+     *                                 403 si l'accès est interdit, 400 si les règles métier sont violées,
+     *                                 409 si un covoiturage du conducteur ne serait plus couvert par les nouvelles dates
      */
     @RequiresAdminOrSelf(entity = ReservationVehicule.class)
     @Transactional
@@ -198,6 +202,14 @@ public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
 
         validerDatesEtDisponibilite(reservation.getVehicule(), request.getDateHeureDebut(), request.getDateHeureFin(), reservation.getId());
 
+        boolean covoiturageDecouvert = annulationCovoiturageService.covoituragesCouvertsPar(reservation).stream()
+                .anyMatch(c -> c.getDateHeureDebut().isBefore(request.getDateHeureDebut())
+                        || c.getDateHeureFinEstimee().isAfter(request.getDateHeureFin()));
+        if (covoiturageDecouvert) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Un de vos covoiturages utilise ce véhicule en dehors des nouvelles dates : modifiez-le ou annulez-le d'abord");
+        }
+
         reservation.setDateHeureDebut(request.getDateHeureDebut());
         reservation.setDateHeureFin(request.getDateHeureFin());
         return ReservationVehiculeAdapter.toDTO(reservationVehiculeRepository.save(reservation));
@@ -206,6 +218,7 @@ public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
     /**
      * Annule une réservation au statut {@code PAS_COMMENCEE}.
      * Une réservation en cours, terminée ou déjà annulée ne peut pas être annulée.
+     * Les covoiturages que le conducteur avait planifiés avec ce véhicule sur ce créneau sont annulés aussi.
      * Vérifie que l'utilisateur connecté est le propriétaire de la réservation ou un administrateur.
      *
      * @param id l'identifiant de la réservation à annuler
@@ -225,6 +238,7 @@ public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
             default -> {}
         }
 
+        annulationCovoiturageService.annulerCovoituragesCouvertsPar(reservation);
         reservation.setStatutReservation(StatutReservation.ANNULEE);
         reservationVehiculeRepository.save(reservation);
     }
