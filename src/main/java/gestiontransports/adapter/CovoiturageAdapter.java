@@ -1,9 +1,7 @@
 package gestiontransports.adapter;
 
 import gestiontransports.model.Covoiturage;
-import gestiontransports.dto.covoiturage.ConducteurDTO;
 import gestiontransports.dto.covoiturage.CovoiturageDTO;
-import gestiontransports.model.Utilisateur;
 import gestiontransports.dto.covoiturage.CreerCovoiturageRequest;
 
 /**
@@ -31,13 +29,8 @@ public class CovoiturageAdapter {
         dto.setStatut(covoiturage.getStatut());
         dto.setVehiculeId(covoiturage.getVehicule().getId());
         dto.setNbrPlaceRestante(covoiturage.getNbrPlaceRestante());
-        Utilisateur conducteur = covoiturage.getUtilisateur();
-        if (conducteur != null) {
-            ConducteurDTO conducteurDTO = new ConducteurDTO();
-            conducteurDTO.setId(conducteur.getId());
-            conducteurDTO.setPrenom(conducteur.getPrenom());
-            conducteurDTO.setNom(conducteur.getNom());
-            dto.setConducteur(conducteurDTO);
+        if (covoiturage.getUtilisateur() != null) {
+            dto.setConducteur(UtilisateurAdapter.toResumeDTO(covoiturage.getUtilisateur()));
         }
         dto.setAdresseDepart(AdresseAdapter.toDTO(covoiturage.getAdresseDepart()));
         dto.setAdresseArrivee(AdresseAdapter.toDTO(covoiturage.getAdresseArrivee()));

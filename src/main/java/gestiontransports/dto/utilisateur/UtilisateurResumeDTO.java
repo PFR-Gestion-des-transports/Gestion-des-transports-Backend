@@ -1,10 +1,10 @@
-package gestiontransports.dto.covoiturage;
+package gestiontransports.dto.utilisateur;
 
 /**
- * DTO de sortie résumant le conducteur d'un covoiturage : seules les informations
- * utiles à l'affichage d'une annonce sont exposées (pas d'email ni d'adresse).
+ * DTO de sortie résumant un utilisateur vu par les autres collaborateurs (conducteur d'une annonce,
+ * auteur d'une réservation de véhicule de service) : ni email, ni adresse, ni rôle.
  */
-public class ConducteurDTO {
+public class UtilisateurResumeDTO {
 
     private int id;
     private String prenom;

@@ -231,10 +231,10 @@ pas une correction au passage.
 
 ### Sécurité et données
 
-- **[contrat]** M10, données personnelles exposées : `ReservationVehiculeDTO.utilisateur` et
-  `ReservationCovoiturageDTO.utilisateur` sont des `UtilisateurDTO` complets (email, adresse,
-  rôles), visibles par d'autres utilisateurs (ex. `GET /reservations-vehicules/vehicule/{id}`).
-  Correctif : un DTO réduit (id, prénom, nom), comme `ConducteurDTO`, pour les vues publiques.
+- **[contrat]** M10, données personnelles exposées : `ReservationCovoiturageDTO.utilisateur` est un
+  `UtilisateurDTO` complet (email, adresse, rôles), visible par d'autres utilisateurs.
+  Correctif : `UtilisateurResumeDTO` (id, prénom, nom), déjà utilisé par `CovoiturageDTO.conducteur`
+  et `ReservationVehiculeDTO.utilisateur`.
 - M11, dernière place d'un covoiturage : `ReservationCovoiturageService.create` lit puis
   décrémente `nbrPlaceRestante` sans verrou ; deux réservations simultanées passent.
   Correctif : `@Version` sur `Covoiturage` (409 sur conflit) ou requête
@@ -244,14 +244,13 @@ pas une correction au passage.
 
 - Le bloc « trouver ou créer l'adresse » est recopié dans `AuthService`, `CovoiturageService`
   et `UtilisateurService`. Correctif : un `AdresseService.trouverOuCreer(AdresseInputDTO)`.
-- `CovoiturageController.create`, `ReservationCovoiturageController.create` et
-  `ReservationVehiculeController.create` écrivent `status(201)` au lieu de
+- `CovoiturageController.create` et `ReservationCovoiturageController.create` écrivent `status(201)` au lieu de
   `status(HttpStatus.CREATED)` comme les autres contrôleurs.
 
 ### Style
 
-- 10 imports avec `*` (`import org.springframework.web.bind.annotation.*;`…), 3 lignes de plus
-  de 150 caractères, 2 lignes avec plusieurs instructions, mauvaise indentation de
+- 8 imports avec `*` (`import org.springframework.web.bind.annotation.*;`…), 2 lignes avec
+  plusieurs instructions, mauvaise indentation de
   `ReservationCovoiturageController.findById` : voir le rapport Checkstyle
   (`mvn checkstyle:checkstyle`, puis `target/checkstyle-result.xml`).
 - Nommage des colonnes incohérent (`Statut`, `Marque` en PascalCase, `nbrPlaceRestante` en

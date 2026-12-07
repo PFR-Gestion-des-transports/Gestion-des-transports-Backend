@@ -94,4 +94,21 @@ public interface ReservationVehiculeRepository extends JpaRepository<Reservation
      * @return la liste de ses réservations
      */
     List<ReservationVehicule> findByUtilisateurOrderByDateHeureDebutDesc(Utilisateur utilisateur);
+
+    /**
+     * Compte les réservations d'un véhicule ayant l'un des statuts donnés.
+     *
+     * @param vehicule le véhicule concerné
+     * @param statuts  les statuts à compter
+     * @return le nombre de réservations
+     */
+    long countByVehiculeAndStatutReservationIn(Vehicule vehicule, List<StatutReservation> statuts);
+
+    /**
+     * Retourne toutes les réservations d'un véhicule, tous statuts confondus, de la plus récente à la plus ancienne.
+     *
+     * @param vehicule le véhicule concerné
+     * @return son historique de réservations
+     */
+    List<ReservationVehicule> findByVehiculeOrderByDateHeureDebutDesc(Vehicule vehicule);
 }

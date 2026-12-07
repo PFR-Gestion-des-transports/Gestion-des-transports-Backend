@@ -4,6 +4,7 @@ import gestiontransports.dto.vehicule.CreerVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.ModifierStatutVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.ModifierVehiculeRequestDTO;
 import gestiontransports.dto.vehicule.VehiculeDTO;
+import gestiontransports.dto.vehicule.VehiculeFlotteDTO;
 import gestiontransports.service.VehiculeService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -87,6 +88,18 @@ public class VehiculeController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateDebut,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateFin) {
         return ResponseEntity.ok(vehiculeService.findVehiculesService(dateDebut, dateFin));
+    }
+
+    /**
+     * Liste toute la flotte de service, quel que soit le statut des véhicules, avec le nombre de
+     * réservations en cours ou à venir de chacun. Accessible uniquement aux administrateurs.
+     *
+     * @return 200 avec la flotte de service ; 403 si l'appelant n'est pas administrateur
+     */
+    @GetMapping("/service/flotte")
+    @PreAuthorize("hasRole('ADMINISTRATEUR')")
+    public ResponseEntity<List<VehiculeFlotteDTO>> findFlotteService() {
+        return ResponseEntity.ok(vehiculeService.findFlotteService());
     }
 
     /**

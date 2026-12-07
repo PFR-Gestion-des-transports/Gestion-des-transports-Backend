@@ -1,6 +1,6 @@
 package gestiontransports.dto.reservationvehicule;
 
-import gestiontransports.dto.utilisateur.UtilisateurDTO;
+import gestiontransports.dto.utilisateur.UtilisateurResumeDTO;
 import gestiontransports.dto.vehicule.VehiculeDTO;
 import gestiontransports.enums.StatutReservation;
 
@@ -17,7 +17,8 @@ public class ReservationVehiculeDTO {
     private LocalDateTime dateHeureDebut;
     private LocalDateTime dateHeureFin;
     private StatutReservation statutReservation;
-    private UtilisateurDTO utilisateur;
+    /** Collaborateur qui a réservé : prénom et nom seulement (la réservation est visible des autres). */
+    private UtilisateurResumeDTO utilisateur;
     private VehiculeDTO vehicule;
 
     public int getId() { return id; }
@@ -32,8 +33,8 @@ public class ReservationVehiculeDTO {
     public StatutReservation getStatutReservation() { return statutReservation; }
     public void setStatutReservation(StatutReservation statutReservation) { this.statutReservation = statutReservation; }
 
-    public UtilisateurDTO getUtilisateur() { return utilisateur; }
-    public void setUtilisateur(UtilisateurDTO utilisateur) { this.utilisateur = utilisateur; }
+    public UtilisateurResumeDTO getUtilisateur() { return utilisateur; }
+    public void setUtilisateur(UtilisateurResumeDTO utilisateur) { this.utilisateur = utilisateur; }
 
     public VehiculeDTO getVehicule() { return vehicule; }
     public void setVehicule(VehiculeDTO vehicule) { this.vehicule = vehicule; }
