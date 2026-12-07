@@ -1,5 +1,9 @@
 package gestiontransports.model;
 
+import org.hibernate.annotations.ColumnDefault;
+
+import java.time.LocalDateTime;
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import gestiontransports.enums.Role;
 import gestiontransports.interfaces.OwnedByUtilisateur;
@@ -58,7 +62,28 @@ public class Utilisateur implements OwnedByUtilisateur {
     @Enumerated(EnumType.STRING)
     private Set<Role> roles = new HashSet<>();
 
+    /**
+     * Suppression logique : le compte reste en base pour garder l'historique,
+     * mais les requêtes de son repository l'excluent. Pas de {@code @SQLRestriction} ici :
+     * l'historique qui la référence (covoiturages, réservations) doit pouvoir la charger.
+     */
+    @Column(name = "est_supprime", nullable = false)
+    @ColumnDefault("false")
+    private boolean estSupprime = false;
+
+    @Column(name = "date_suppression")
+    private LocalDateTime dateSuppression;
+
     public Utilisateur() {}
+
+    public boolean isEstSupprime() { return estSupprime; }
+    public LocalDateTime getDateSuppression() { return dateSuppression; }
+
+    /** Marque l'entité comme supprimée sans l'effacer de la base. */
+    public void marquerSupprime() {
+        this.estSupprime = true;
+        this.dateSuppression = LocalDateTime.now();
+    }
 
     @Override
     public Utilisateur getUtilisateur() { return this; }

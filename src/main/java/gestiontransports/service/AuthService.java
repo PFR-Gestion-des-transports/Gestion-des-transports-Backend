@@ -55,7 +55,8 @@ public class AuthService {
      */
     @Transactional
     public ConnexionResponseDTO creerCompte(CreerCompteRequestDTO request) {
-        if (utilisateurRepository.findByEmail(request.getEmail()).isPresent()) {
+        // Un compte supprimé garde son email : il reste bloqué pour conserver l'historique.
+        if (utilisateurRepository.compterParEmailYComprisSupprimes(request.getEmail()) > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email déjà utilisé");
         }
 

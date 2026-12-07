@@ -12,6 +12,8 @@ import gestiontransports.repository.UtilisateurRepository;
 import gestiontransports.repository.VehiculeRepository;
 import gestiontransports.repository.CovoiturageRepository;
 import gestiontransports.repository.ReservationCovoiturageRepository;
+import gestiontransports.repository.ReservationVehiculeRepository;
+import gestiontransports.model.ReservationVehicule;
 import gestiontransports.model.Covoiturage;
 import gestiontransports.model.ReservationCovoiturage;
 import gestiontransports.enums.StatutCovoiturage;
@@ -37,19 +39,22 @@ public class UtilisateurService {
     private final VehiculeRepository vehiculeRepository;
     private final CovoiturageRepository covoiturageRepository;
     private final ReservationCovoiturageRepository reservationCovoiturageRepository;
+    private final ReservationVehiculeRepository reservationVehiculeRepository;
 
     public UtilisateurService(UtilisateurRepository utilisateurRepository,
                               AdresseRepository adresseRepository,
                               UtilisateurContextService utilisateurContextService,
                               VehiculeRepository vehiculeRepository,
                               CovoiturageRepository covoiturageRepository,
-                              ReservationCovoiturageRepository reservationCovoiturageRepository) {
+                              ReservationCovoiturageRepository reservationCovoiturageRepository,
+                              ReservationVehiculeRepository reservationVehiculeRepository) {
         this.utilisateurRepository = utilisateurRepository;
         this.adresseRepository = adresseRepository;
         this.utilisateurContextService = utilisateurContextService;
         this.vehiculeRepository = vehiculeRepository;
         this.covoiturageRepository = covoiturageRepository;
         this.reservationCovoiturageRepository = reservationCovoiturageRepository;
+        this.reservationVehiculeRepository = reservationVehiculeRepository;
     }
 
     /**
@@ -125,7 +130,10 @@ public class UtilisateurService {
     }
 
     /**
-     * Supprime définitivement le compte d'un utilisateur.
+     * Supprime le compte d'un utilisateur par suppression logique : il reste en base (historique des trajets
+     * et réservations), mais ne peut plus se connecter et n'apparaît plus dans l'application.
+     * Ses réservations non commencées (covoiturages et véhicules de service) sont annulées
+     * et les places sont rendues aux conducteurs.
      * L'accès est autorisé uniquement si l'appelant est administrateur ou s'il supprime son propre compte.
      *
      * @param id l'identifiant de l'utilisateur à supprimer
@@ -149,13 +157,18 @@ public class UtilisateurService {
                     "Impossible de supprimer un utilisateur qui a des covoiturages à venir ou en cours : annulez-les d'abord");
         }
 
-        // Ses réservations de covoiturage actives sont supprimées avec lui : on rend les places aux conducteurs.
         for (ReservationCovoiturage reservation : reservationCovoiturageRepository.findByUtilisateurAndStatutIn(
                 utilisateur, List.of(StatutReservation.PAS_COMMENCEE))) {
+            reservation.setStatut(StatutReservation.ANNULEE);
             Covoiturage covoiturage = reservation.getCovoiturage();
             covoiturage.setNbrPlaceRestante(Math.min(covoiturage.getNbrPlaceRestante() + 1, covoiturage.getNbrPlaceInitial()));
         }
+        for (ReservationVehicule reservation : reservationVehiculeRepository.findByUtilisateurAndStatutReservationIn(
+                utilisateur, List.of(StatutReservation.PAS_COMMENCEE))) {
+            reservation.setStatutReservation(StatutReservation.ANNULEE);
+        }
 
-        utilisateurRepository.delete(utilisateur);
+        utilisateur.marquerSupprime();
+        utilisateurRepository.save(utilisateur);
     }
 }

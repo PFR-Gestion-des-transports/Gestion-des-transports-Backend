@@ -72,6 +72,10 @@ public class AdminInitializer implements ApplicationRunner {
             }
             return;
         }
+        if (utilisateurRepository.compterParEmailYComprisSupprimes(email) > 0) {
+            LOGGER.warn("Le compte administrateur {} a été supprimé : il n'est pas recréé", email);
+            return;
+        }
 
         Adresse adresse = adresseRepository.findByVilleAndRueAndNumeroRue(NON_RENSEIGNE, NON_RENSEIGNE, "-")
                 .orElseGet(() -> {

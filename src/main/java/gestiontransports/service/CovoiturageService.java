@@ -62,19 +62,22 @@ public class CovoiturageService {
     private final ReservationCovoiturageRepository reservationCovoiturageRepository;
     private final ReservationVehiculeRepository reservationVehiculeRepository;
     private final UtilisateurContextService utilisateurContextService;
+    private final AnnulationCovoiturageService annulationCovoiturageService;
 
     public CovoiturageService(CovoiturageRepository covoiturageRepository,
                               AdresseRepository adresseRepository,
                               VehiculeRepository vehiculeRepository,
                               ReservationCovoiturageRepository reservationCovoiturageRepository,
                               ReservationVehiculeRepository reservationVehiculeRepository,
-                              UtilisateurContextService utilisateurContextService) {
+                              UtilisateurContextService utilisateurContextService,
+                              AnnulationCovoiturageService annulationCovoiturageService) {
         this.covoiturageRepository = covoiturageRepository;
         this.adresseRepository = adresseRepository;
         this.vehiculeRepository = vehiculeRepository;
         this.reservationCovoiturageRepository = reservationCovoiturageRepository;
         this.reservationVehiculeRepository = reservationVehiculeRepository;
         this.utilisateurContextService = utilisateurContextService;
+        this.annulationCovoiturageService = annulationCovoiturageService;
     }
 
     /**
@@ -141,6 +144,7 @@ public class CovoiturageService {
 
     /**
      * Modifie une annonce non commencée, au plus tard 24 heures avant son départ.
+     * Le nouveau départ doit lui aussi être à plus de 24 heures, pour que les passagers soient prévenus à temps.
      * Les places déjà réservées sont conservées : les places restantes sont recalculées.
      *
      * @param id      l'identifiant du covoiturage
@@ -165,7 +169,10 @@ public class CovoiturageService {
         Vehicule vehicule = trouverVehicule(request.getVehiculeId());
 
         // Tous les contrôles sont faits AVANT de modifier l'entité managée.
-        verifierDepartFutur(request.getDateHeureDebut());
+        if (moinsDe24hAvant(request.getDateHeureDebut())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le nouveau départ doit être au moins 24 heures après maintenant");
+        }
         verifierVehiculeUtilisable(vehicule, covoiturage.getUtilisateur(),
                 request.getDateHeureDebut(), request.getDureeMinutes(), covoiturage.getId());
         verifierCapacite(vehicule, request.getNbrPlaceInitial());
@@ -235,15 +242,13 @@ public class CovoiturageService {
                     "Seul un covoiturage non commencé peut être annulé");
         }
 
-        annulerReservations(covoiturage);
-        covoiturage.setStatut(StatutCovoiturage.ANNULE);
-        covoiturage.setNbrPlaceRestante(covoiturage.getNbrPlaceInitial());
+        annulationCovoiturageService.annuler(covoiturage);
         return CovoiturageAdapter.toDTO(covoiturageRepository.save(covoiturage));
     }
 
     /**
-     * Supprime définitivement un covoiturage. Refusé s'il est en cours ou terminé,
-     * ou s'il a encore des passagers : il faut alors l'annuler.
+     * Supprime un covoiturage par suppression logique (il reste en base pour l'historique).
+     * Refusé s'il est en cours ou terminé, ou s'il a encore des passagers : il faut alors l'annuler.
      *
      * @param id l'identifiant du covoiturage
      * @throws ResponseStatusException 404 si introuvable, 403 si non autorisé,
@@ -262,7 +267,9 @@ public class CovoiturageService {
                     "Ce covoiturage a des passagers : annulez-le au lieu de le supprimer");
         }
 
-        covoiturageRepository.delete(covoiturage);
+        covoiturage.setStatut(StatutCovoiturage.ANNULE);
+        covoiturage.marquerSupprime();
+        covoiturageRepository.save(covoiturage);
     }
 
     /**
@@ -356,13 +363,6 @@ public class CovoiturageService {
     }
 
     // ------------------------------------------------------------------ utilitaires
-
-    private void annulerReservations(Covoiturage covoiturage) {
-        for (ReservationCovoiturage reservation
-                : reservationCovoiturageRepository.findByCovoiturageAndStatutIn(covoiturage, RESERVATIONS_ACTIVES)) {
-            reservation.setStatut(StatutReservation.ANNULEE);
-        }
-    }
 
     private void changerStatutReservations(Covoiturage covoiturage, StatutReservation source, StatutReservation cible) {
         for (ReservationCovoiturage reservation
