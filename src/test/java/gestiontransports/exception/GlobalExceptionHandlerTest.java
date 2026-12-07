@@ -102,4 +102,11 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(post("/test/introuvable"))
                 .andExpect(status().isMethodNotAllowed());
     }
+
+    @Test
+    void unsupportedContentType_ShouldReturn415() throws Exception {
+        mockMvc.perform(post("/test/corps").contentType(MediaType.TEXT_PLAIN).content("texte"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.status").value(415));
+    }
 }

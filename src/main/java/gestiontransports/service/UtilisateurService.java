@@ -130,7 +130,8 @@ public class UtilisateurService {
      *
      * @param id l'identifiant de l'utilisateur à supprimer
      * @throws org.springframework.web.server.ResponseStatusException 404 si l'utilisateur n'existe pas,
-     *         403 si l'appelant n'est pas autorisé à supprimer ce compte
+     *         403 si l'appelant n'est pas autorisé à supprimer ce compte,
+     *         409 s'il possède encore des véhicules ou des covoiturages non terminés
      */
     @RequiresAdminOrSelf
     @Transactional
