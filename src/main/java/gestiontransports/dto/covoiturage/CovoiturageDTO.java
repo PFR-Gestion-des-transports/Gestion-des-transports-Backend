@@ -14,18 +14,33 @@ public class CovoiturageDTO {
 
     /** Nombre de places disponibles à la création du covoiturage. */
     private Integer nbrPlaceInitial;
+    /** Nombre de places encore disponibles à la réservation. */
+    private Integer nbrPlaceRestante;
     private LocalDateTime dateHeureDebut;
+    /** Durée estimée du trajet en minutes. */
+    private Integer dureeMinutes;
     private AdresseOutputDTO adresseDepart;
     private AdresseOutputDTO adresseArrivee;
     private StatutCovoiturage statut;
     /** Identifiant du véhicule assigné à ce covoiturage. */
     private int vehiculeId;
+    /** Conducteur ayant publié l'annonce. */
+    private ConducteurDTO conducteur;
 
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
 
     public Integer getNbrPlaceInitial() { return nbrPlaceInitial; }
     public void setNbrPlaceInitial(Integer nbrPlaceInitial) { this.nbrPlaceInitial = nbrPlaceInitial; }
+
+    public Integer getNbrPlaceRestante() { return nbrPlaceRestante; }
+    public void setNbrPlaceRestante(Integer nbrPlaceRestante) { this.nbrPlaceRestante = nbrPlaceRestante; }
+
+    public ConducteurDTO getConducteur() { return conducteur; }
+    public void setConducteur(ConducteurDTO conducteur) { this.conducteur = conducteur; }
+
+    public Integer getDureeMinutes() { return dureeMinutes; }
+    public void setDureeMinutes(Integer dureeMinutes) { this.dureeMinutes = dureeMinutes; }
 
     public LocalDateTime getDateHeureDebut() { return dateHeureDebut; }
     public void setDateHeureDebut(LocalDateTime dateHeureDebut) { this.dateHeureDebut = dateHeureDebut; }

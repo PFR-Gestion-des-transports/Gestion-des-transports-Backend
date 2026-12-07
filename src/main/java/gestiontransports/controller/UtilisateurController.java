@@ -38,6 +38,16 @@ public class UtilisateurController {
     }
 
     /**
+     * Retourne le profil de l'utilisateur connecté (identifié par son token JWT).
+     *
+     * @return 200 avec le profil, incluant l'identifiant et les rôles
+     */
+    @GetMapping("/me")
+    public ResponseEntity<UtilisateurDTO> findMe() {
+        return ResponseEntity.ok(utilisateurService.findMe());
+    }
+
+    /**
      * Récupère le profil d'un utilisateur à partir de son identifiant.
      *
      * @param id l'identifiant de l'utilisateur recherché

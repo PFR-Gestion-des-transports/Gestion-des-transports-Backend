@@ -36,6 +36,16 @@ public class CovoiturageController {
     }
 
     /**
+     * Liste les annonces de covoiturage publiées par l'utilisateur connecté (conducteur).
+     *
+     * @return 200 avec la liste de ses covoiturages
+     */
+    @GetMapping("/mes-annonces")
+    public ResponseEntity<List<CovoiturageDTO>> findMesAnnonces() {
+        return ResponseEntity.ok(covoiturageService.findMesAnnonces());
+    }
+
+    /**
      * Récupère le détail d'un covoiturage à partir de son identifiant.
      *
      * @param id l'identifiant du covoiturage recherché
@@ -82,6 +92,17 @@ public class CovoiturageController {
     public ResponseEntity<CovoiturageDTO> modifierPlaces(@PathVariable Integer id,
                                                           @Valid @RequestBody ModifierPlacesCovoiturageDTO request) {
         return ResponseEntity.ok(covoiturageService.modifierPlaces(id, request));
+    }
+
+    /**
+     * Annule un covoiturage non commencé ; les réservations des passagers sont annulées.
+     *
+     * @param id l'identifiant du covoiturage
+     * @return 200 avec le covoiturage annulé
+     */
+    @PatchMapping("/{id}/annuler")
+    public ResponseEntity<CovoiturageDTO> annuler(@PathVariable Integer id) {
+        return ResponseEntity.ok(covoiturageService.annuler(id));
     }
 
     /**

@@ -26,7 +26,17 @@ public class ReservationCovoiturageController {
         return ResponseEntity.ok(reservationCovoiturageService.findAll());
     }
 
-    @GetMapping("/{id}")
+        /**
+     * Liste les réservations de covoiturage de l'utilisateur connecté.
+     *
+     * @return 200 avec la liste de ses réservations
+     */
+    @GetMapping("/mes-reservations")
+    public ResponseEntity<List<ReservationCovoiturageDTO>> findMesReservations() {
+        return ResponseEntity.ok(reservationCovoiturageService.findMesReservations());
+    }
+
+@GetMapping("/{id}")
     public ResponseEntity<ReservationCovoiturageDTO> findById(@PathVariable int id) {
         return ResponseEntity.ok(reservationCovoiturageService.findById(id));
     }

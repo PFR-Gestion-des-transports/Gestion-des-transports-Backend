@@ -120,6 +120,7 @@ class CovoiturageControllerTest {
         request.setVehiculeId(1);
         request.setNbrPlaceInitial(3);
         request.setDateHeureDebut(LocalDateTime.now().plusDays(3));
+        request.setDureeMinutes(60);
         
         // 2. Création et hydratation de l'objet Adresse de départ
         AdresseInputDTO adresseDepart = new AdresseInputDTO();
@@ -159,9 +160,8 @@ class CovoiturageControllerTest {
         request.setNbrPlaceInitial(3);
         request.setDateHeureDebut(LocalDateTime.now().plusDays(5));
         
-        // C'EST LUI LE COUPABLE ! Ajoute une valeur valide de ton Enum.
-        // Remplace "OUVERT" par un vrai statut défini dans ton Enum StatutCovoiturage
-        request.setStatut(StatutCovoiturage.EN_COURS); 
+        // Le statut n'est plus modifiable par le client ; la durée est obligatoire.
+        request.setDureeMinutes(90);
 
         // --- 2. Objet Adresse de départ (Type : AdresseInputDTO) ---
         AdresseInputDTO adresseDepart = new AdresseInputDTO();

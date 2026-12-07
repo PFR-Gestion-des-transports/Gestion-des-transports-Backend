@@ -1,7 +1,9 @@
 package gestiontransports.adapter;
 
 import gestiontransports.model.Covoiturage;
+import gestiontransports.dto.covoiturage.ConducteurDTO;
 import gestiontransports.dto.covoiturage.CovoiturageDTO;
+import gestiontransports.model.Utilisateur;
 import gestiontransports.dto.covoiturage.CreerCovoiturageRequest;
 
 /**
@@ -24,8 +26,19 @@ public class CovoiturageAdapter {
         dto.setId(covoiturage.getId());
         dto.setNbrPlaceInitial(covoiturage.getNbrPlaceInitial());
         dto.setDateHeureDebut(covoiturage.getDateHeureDebut());
+        dto.setDureeMinutes(covoiturage.getDureeMinutes() != null
+                ? covoiturage.getDureeMinutes() : Covoiturage.DUREE_PAR_DEFAUT_MINUTES);
         dto.setStatut(covoiturage.getStatut());
         dto.setVehiculeId(covoiturage.getVehicule().getId());
+        dto.setNbrPlaceRestante(covoiturage.getNbrPlaceRestante());
+        Utilisateur conducteur = covoiturage.getUtilisateur();
+        if (conducteur != null) {
+            ConducteurDTO conducteurDTO = new ConducteurDTO();
+            conducteurDTO.setId(conducteur.getId());
+            conducteurDTO.setPrenom(conducteur.getPrenom());
+            conducteurDTO.setNom(conducteur.getNom());
+            dto.setConducteur(conducteurDTO);
+        }
         dto.setAdresseDepart(AdresseAdapter.toDTO(covoiturage.getAdresseDepart()));
         dto.setAdresseArrivee(AdresseAdapter.toDTO(covoiturage.getAdresseArrivee()));
         return dto;
@@ -45,6 +58,7 @@ public class CovoiturageAdapter {
         covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
         covoiturage.setNbrPlaceRestante(request.getNbrPlaceInitial());
         covoiturage.setDateHeureDebut(request.getDateHeureDebut());
+        covoiturage.setDureeMinutes(request.getDureeMinutes());
         return covoiturage;
     }
 

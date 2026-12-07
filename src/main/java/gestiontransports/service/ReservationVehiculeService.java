@@ -5,6 +5,7 @@ import gestiontransports.dto.reservationvehicule.ModifierReservationVehiculeDTO;
 import gestiontransports.dto.reservationvehicule.ReservationVehiculeDTO;
 import gestiontransports.dto.reservationvehicule.ReserverVehiculeServiceDTO;
 import gestiontransports.enums.StatutReservation;
+import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
 import gestiontransports.model.ReservationVehicule;
@@ -34,13 +35,16 @@ public class ReservationVehiculeService {
     private final ReservationVehiculeRepository reservationVehiculeRepository;
     private final VehiculeRepository vehiculeRepository;
     private final UtilisateurContextService utilisateurContextService;
+    private final AnnulationCovoiturageService annulationCovoiturageService;
 
     public ReservationVehiculeService(ReservationVehiculeRepository reservationVehiculeRepository,
                                       VehiculeRepository vehiculeRepository,
-                                      UtilisateurContextService utilisateurContextService) {
+                                      UtilisateurContextService utilisateurContextService,
+                                      AnnulationCovoiturageService annulationCovoiturageService) {
         this.reservationVehiculeRepository = reservationVehiculeRepository;
         this.vehiculeRepository = vehiculeRepository;
         this.utilisateurContextService = utilisateurContextService;
+        this.annulationCovoiturageService = annulationCovoiturageService;
     }
 
     /**
@@ -93,6 +97,9 @@ public class ReservationVehiculeService {
         if (!vehicule.isEstVehiculeService()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule n'est pas un véhicule de service");
         }
+        if (vehicule.getStatutVehicule() != StatutVehicule.EN_SERVICE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule n'est pas en service (hors service ou en réparation)");
+        }
         if (dateHeureDebut.isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La date de début ne peut pas être antérieure à la date actuelle");
         }
@@ -105,6 +112,52 @@ public class ReservationVehiculeService {
         if (!checkDisponibilite(vehicule, dateHeureDebut, dateHeureFin, excludedReservationId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le véhicule n'est pas disponible pour ces dates");
         }
+    }
+
+    /**
+     * Indique si un véhicule n'a aucune réservation active chevauchant la période donnée.
+     * Lecture sans verrou, destinée à la recherche de véhicules disponibles.
+     *
+     * @param vehicule      le véhicule à tester
+     * @param dateHeureDebut début de la période
+     * @param dateHeureFin   fin de la période
+     * @return {@code true} si le véhicule est libre sur toute la période
+     */
+    public boolean estDisponible(Vehicule vehicule, LocalDateTime dateHeureDebut, LocalDateTime dateHeureFin) {
+        return reservationVehiculeRepository
+                .findAllByVehiculeAndStatutReservationIn(vehicule, STATUTS_RESERVATION_ACTIVE)
+                .stream()
+                .noneMatch(r -> r.getDateHeureDebut().isBefore(dateHeureFin)
+                        && r.getDateHeureFin().isAfter(dateHeureDebut));
+    }
+
+    /**
+     * Annule toutes les réservations non commencées d'un véhicule, par exemple
+     * quand il passe hors service ou en réparation.
+     *
+     * @param vehicule le véhicule concerné
+     * @return le nombre de réservations annulées
+     */
+    @Transactional
+    public int annulerReservationsNonCommencees(Vehicule vehicule) {
+        List<ReservationVehicule> aAnnuler = reservationVehiculeRepository
+                .findAllByVehiculeAndStatutReservationIn(vehicule, List.of(StatutReservation.PAS_COMMENCEE));
+        aAnnuler.forEach(r -> r.setStatutReservation(StatutReservation.ANNULEE));
+        return aAnnuler.size();
+    }
+
+    /**
+     * Retourne toutes les réservations de véhicule de service de l'utilisateur connecté
+     * (tous statuts confondus), de la plus récente à la plus ancienne.
+     *
+     * @return la liste de ses réservations
+     */
+    public List<ReservationVehiculeDTO> findMesReservations() {
+        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
+        return reservationVehiculeRepository.findByUtilisateurOrderByDateHeureDebutDesc(utilisateur)
+                .stream()
+                .map(ReservationVehiculeAdapter::toDTO)
+                .toList();
     }
 
     /**
@@ -134,7 +187,8 @@ public class ReservationVehiculeService {
      * @param request le DTO contenant les nouvelles dates
      * @return le DTO de la réservation mise à jour
      * @throws ResponseStatusException 404 si la réservation ou l'utilisateur est introuvable,
-     *                                 403 si l'accès est interdit, 400 si les règles métier sont violées
+     *                                 403 si l'accès est interdit, 400 si les règles métier sont violées,
+     *                                 409 si un covoiturage du conducteur ne serait plus couvert par les nouvelles dates
      */
     @RequiresAdminOrSelf(entity = ReservationVehicule.class)
     @Transactional
@@ -148,6 +202,14 @@ public class ReservationVehiculeService {
 
         validerDatesEtDisponibilite(reservation.getVehicule(), request.getDateHeureDebut(), request.getDateHeureFin(), reservation.getId());
 
+        boolean covoiturageDecouvert = annulationCovoiturageService.covoituragesCouvertsPar(reservation).stream()
+                .anyMatch(c -> c.getDateHeureDebut().isBefore(request.getDateHeureDebut())
+                        || c.getDateHeureFinEstimee().isAfter(request.getDateHeureFin()));
+        if (covoiturageDecouvert) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Un de vos covoiturages utilise ce véhicule en dehors des nouvelles dates : modifiez-le ou annulez-le d'abord");
+        }
+
         reservation.setDateHeureDebut(request.getDateHeureDebut());
         reservation.setDateHeureFin(request.getDateHeureFin());
         return ReservationVehiculeAdapter.toDTO(reservationVehiculeRepository.save(reservation));
@@ -156,6 +218,7 @@ public class ReservationVehiculeService {
     /**
      * Annule une réservation au statut {@code PAS_COMMENCEE}.
      * Une réservation en cours, terminée ou déjà annulée ne peut pas être annulée.
+     * Les covoiturages que le conducteur avait planifiés avec ce véhicule sur ce créneau sont annulés aussi.
      * Vérifie que l'utilisateur connecté est le propriétaire de la réservation ou un administrateur.
      *
      * @param id l'identifiant de la réservation à annuler
@@ -175,6 +238,7 @@ public class ReservationVehiculeService {
             default -> {}
         }
 
+        annulationCovoiturageService.annulerCovoituragesCouvertsPar(reservation);
         reservation.setStatutReservation(StatutReservation.ANNULEE);
         reservationVehiculeRepository.save(reservation);
     }

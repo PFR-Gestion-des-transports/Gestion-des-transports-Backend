@@ -9,6 +9,15 @@ import gestiontransports.model.Utilisateur;
 import gestiontransports.repository.AdresseRepository;
 import gestiontransports.aop.RequiresAdminOrSelf;
 import gestiontransports.repository.UtilisateurRepository;
+import gestiontransports.repository.VehiculeRepository;
+import gestiontransports.repository.CovoiturageRepository;
+import gestiontransports.repository.ReservationCovoiturageRepository;
+import gestiontransports.repository.ReservationVehiculeRepository;
+import gestiontransports.model.ReservationVehicule;
+import gestiontransports.model.Covoiturage;
+import gestiontransports.model.ReservationCovoiturage;
+import gestiontransports.enums.StatutCovoiturage;
+import gestiontransports.enums.StatutReservation;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,11 +35,26 @@ public class UtilisateurService {
 
     private final UtilisateurRepository utilisateurRepository;
     private final AdresseRepository adresseRepository;
+    private final UtilisateurContextService utilisateurContextService;
+    private final VehiculeRepository vehiculeRepository;
+    private final CovoiturageRepository covoiturageRepository;
+    private final ReservationCovoiturageRepository reservationCovoiturageRepository;
+    private final ReservationVehiculeRepository reservationVehiculeRepository;
 
     public UtilisateurService(UtilisateurRepository utilisateurRepository,
-                              AdresseRepository adresseRepository) {
+                              AdresseRepository adresseRepository,
+                              UtilisateurContextService utilisateurContextService,
+                              VehiculeRepository vehiculeRepository,
+                              CovoiturageRepository covoiturageRepository,
+                              ReservationCovoiturageRepository reservationCovoiturageRepository,
+                              ReservationVehiculeRepository reservationVehiculeRepository) {
         this.utilisateurRepository = utilisateurRepository;
         this.adresseRepository = adresseRepository;
+        this.utilisateurContextService = utilisateurContextService;
+        this.vehiculeRepository = vehiculeRepository;
+        this.covoiturageRepository = covoiturageRepository;
+        this.reservationCovoiturageRepository = reservationCovoiturageRepository;
+        this.reservationVehiculeRepository = reservationVehiculeRepository;
     }
 
     /**
@@ -44,6 +68,15 @@ public class UtilisateurService {
                 .stream()
                 .map(UtilisateurAdapter::toDTO)
                 .toList();
+    }
+
+    /**
+     * Retourne le profil de l'utilisateur connecté.
+     *
+     * @return le profil de l'utilisateur authentifié
+     */
+    public UtilisateurDTO findMe() {
+        return UtilisateurAdapter.toDTO(utilisateurContextService.getCurrentUser());
     }
 
     /**
@@ -97,16 +130,45 @@ public class UtilisateurService {
     }
 
     /**
-     * Supprime définitivement le compte d'un utilisateur.
+     * Supprime le compte d'un utilisateur par suppression logique : il reste en base (historique des trajets
+     * et réservations), mais ne peut plus se connecter et n'apparaît plus dans l'application.
+     * Ses réservations non commencées (covoiturages et véhicules de service) sont annulées
+     * et les places sont rendues aux conducteurs.
      * L'accès est autorisé uniquement si l'appelant est administrateur ou s'il supprime son propre compte.
      *
      * @param id l'identifiant de l'utilisateur à supprimer
      * @throws org.springframework.web.server.ResponseStatusException 404 si l'utilisateur n'existe pas,
-     *         403 si l'appelant n'est pas autorisé à supprimer ce compte
+     *         403 si l'appelant n'est pas autorisé à supprimer ce compte,
+     *         409 s'il possède encore des véhicules ou des covoiturages non terminés
      */
     @RequiresAdminOrSelf
     @Transactional
     public void deleteById(int id) {
-        utilisateurRepository.deleteById(id);
+        Utilisateur utilisateur = utilisateurRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable"));
+
+        if (vehiculeRepository.existsByUtilisateur(utilisateur)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Impossible de supprimer un utilisateur qui possède des véhicules : supprimez-les d'abord");
+        }
+        if (covoiturageRepository.existsByUtilisateurAndStatutIn(utilisateur,
+                List.of(StatutCovoiturage.PAS_COMMENCER, StatutCovoiturage.EN_COURS))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Impossible de supprimer un utilisateur qui a des covoiturages à venir ou en cours : annulez-les d'abord");
+        }
+
+        for (ReservationCovoiturage reservation : reservationCovoiturageRepository.findByUtilisateurAndStatutIn(
+                utilisateur, List.of(StatutReservation.PAS_COMMENCEE))) {
+            reservation.setStatut(StatutReservation.ANNULEE);
+            Covoiturage covoiturage = reservation.getCovoiturage();
+            covoiturage.setNbrPlaceRestante(Math.min(covoiturage.getNbrPlaceRestante() + 1, covoiturage.getNbrPlaceInitial()));
+        }
+        for (ReservationVehicule reservation : reservationVehiculeRepository.findByUtilisateurAndStatutReservationIn(
+                utilisateur, List.of(StatutReservation.PAS_COMMENCEE))) {
+            reservation.setStatutReservation(StatutReservation.ANNULEE);
+        }
+
+        utilisateur.marquerSupprime();
+        utilisateurRepository.save(utilisateur);
     }
 }

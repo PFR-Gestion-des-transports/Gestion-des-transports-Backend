@@ -1,46 +1,80 @@
 package gestiontransports.repository;
+
+import gestiontransports.enums.StatutCovoiturage;
+import gestiontransports.model.Covoiturage;
+import gestiontransports.model.Utilisateur;
+import gestiontransports.model.Vehicule;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
-import gestiontransports.model.Covoiturage;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
-
+import java.util.Optional;
 
 /**
  * Repository JPA pour l'entité {@link Covoiturage}.
- * Propose des méthodes de recherche par adresse de départ, d'arrivée ou date de départ,
- * en plus des opérations CRUD standard héritées de {@link JpaRepository}.
  */
 public interface CovoiturageRepository extends JpaRepository<Covoiturage, Integer> {
 
-    @Query("SELECT COUNT(c) > 0 FROM Covoiturage c WHERE c.vehicule.id = :vehiculeId AND c.dateHeureDebut = :dateHeureDebut")
-    boolean existsByVehiculeAndDatesOverlapping(
-        @Param("vehiculeId") Integer vehiculeId, 
-        @Param("dateHeureDebut") LocalDateTime dateHeureDebut
-    );    
     /**
-     * Retourne tous les covoiturages partant d'une adresse donnée.
+     * Recherche par identifiant en excluant les éléments supprimés (redéfinit la méthode de {@link JpaRepository}).
      *
-     * @param adresseDepartId l'identifiant de l'adresse de départ
-     * @return la liste des covoiturages correspondants, vide si aucun résultat
+     * @param id l'identifiant
+     * @return l'élément, vide s'il n'existe pas ou a été supprimé
      */
-    List<Covoiturage> findByAdresseDepartId(Integer adresseDepartId);
+    @Override
+    @Query("SELECT c FROM Covoiturage c WHERE c.id = ?1 AND c.estSupprime = false")
+    Optional<Covoiturage> findById(Integer id);
 
     /**
-     * Retourne tous les covoiturages à destination d'une adresse donnée.
+     * Liste les éléments non supprimés (redéfinit la méthode de {@link JpaRepository}).
      *
-     * @param adresseArriveeId l'identifiant de l'adresse d'arrivée
-     * @return la liste des covoiturages correspondants, vide si aucun résultat
+     * @return les éléments actifs
      */
-    List<Covoiturage> findByAdresseArriveeId(Integer adresseArriveeId);
+    @Override
+    @Query("SELECT c FROM Covoiturage c WHERE c.estSupprime = false")
+    List<Covoiturage> findAll();
 
     /**
-     * Retourne tous les covoiturages planifiés à une date et heure de départ exactes.
+     * Retourne les covoiturages d'un véhicule dans les statuts donnés
+     * (utilisé pour détecter un chevauchement d'horaires sur le même véhicule).
      *
-     * @param dateHeureDebut la date et heure de départ à rechercher
-     * @return la liste des covoiturages correspondants, vide si aucun résultat
+     * @param vehicule le véhicule
+     * @param statuts  les statuts à prendre en compte
+     * @return la liste des covoiturages correspondants
      */
-    List<Covoiturage> findByDateHeureDebut(LocalDateTime dateHeureDebut);
+    @Query("SELECT c FROM Covoiturage c WHERE c.vehicule = ?1 AND c.statut IN ?2 AND c.estSupprime = false")
+    List<Covoiturage> findByVehiculeAndStatutIn(Vehicule vehicule, Collection<StatutCovoiturage> statuts);
+
+    /**
+     * Retourne les covoiturages d'un statut donné partant au plus tard à la date fournie
+     * (utilisé par le scheduler de mise à jour des statuts).
+     *
+     * @param statut le statut recherché
+     * @param date   la borne supérieure de la date de départ
+     * @return la liste des covoiturages correspondants
+     */
+    @Query("SELECT c FROM Covoiturage c WHERE c.statut = ?1 AND c.dateHeureDebut <= ?2 AND c.estSupprime = false")
+    List<Covoiturage> findByStatutAndDateHeureDebutLessThanEqual(StatutCovoiturage statut, LocalDateTime date);
+
+    /**
+     * Retourne les covoiturages publiés par un conducteur, du départ le plus récent au plus ancien.
+     *
+     * @param utilisateur le conducteur
+     * @return la liste de ses covoiturages
+     */
+    @Query("SELECT c FROM Covoiturage c WHERE c.utilisateur = ?1 AND c.estSupprime = false ORDER BY c.dateHeureDebut DESC")
+    List<Covoiturage> findByUtilisateurOrderByDateHeureDebutDesc(Utilisateur utilisateur);
+
+
+    /**
+     * Indique si un utilisateur a publié au moins un covoiturage dans les statuts donnés.
+     *
+     * @param utilisateur le conducteur
+     * @param statuts     les statuts recherchés
+     * @return {@code true} si au moins un covoiturage correspond
+     */
+    @Query("SELECT COUNT(c) > 0 FROM Covoiturage c WHERE c.utilisateur = ?1 AND c.statut IN ?2 AND c.estSupprime = false")
+    boolean existsByUtilisateurAndStatutIn(Utilisateur utilisateur, Collection<StatutCovoiturage> statuts);
 }

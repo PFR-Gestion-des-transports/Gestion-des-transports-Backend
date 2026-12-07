@@ -13,6 +13,7 @@ jobs:
     permissions:
       security-events: write
       contents: read
+      actions: read
 
     steps:
       - name: Checkout repository
@@ -31,7 +32,40 @@ jobs:
           languages: java-kotlin
 
       - name: Build avec Maven
-        run: mvn -B clean package -DskipTests
+        env:
+          SPRING_DATASOURCE_URL: ${{ secrets.DB_URL }}
+          SPRING_DATASOURCE_USERNAME: ${{ secrets.DB_USERNAME }}
+          SPRING_DATASOURCE_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: mvn -B clean verify -Dspring.profiles.active=test
+
+
+      - name: Générer le site Maven
+        run: mvn site
 
       - name: Analyser avec CodeQL
         uses: github/codeql-action/analyze@v4
+
+      - name: "Télécharger les résultats CodeQL"
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-results
+          path: results/codeql.csv      
+      
+      - name: Sauvegarder le rapport JaCoCo
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco
+      
+      - name: Publier le rapport Checkstyle
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-checkstyle
+          path: target/site/
+
+      - name: Publier le rapport SpotBugs
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-spotbugs
+          path: target/spotbugs/
