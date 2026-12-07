@@ -27,7 +27,7 @@ public class ReservationVehiculeAdapter {
         dto.setDateHeureDebut(reservation.getDateHeureDebut());
         dto.setDateHeureFin(reservation.getDateHeureFin());
         dto.setStatutReservation(reservation.getStatutReservation());
-        dto.setUtilisateur(UtilisateurAdapter.toDTO(reservation.getUtilisateur()));
+        dto.setUtilisateur(UtilisateurAdapter.toResumeDTO(reservation.getUtilisateur()));
         dto.setVehicule(VehiculeAdapter.toDTO(reservation.getVehicule()));
         return dto;
     }

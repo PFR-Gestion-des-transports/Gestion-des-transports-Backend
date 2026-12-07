@@ -1,6 +1,7 @@
 package gestiontransports.adapter;
 
 import gestiontransports.dto.vehicule.VehiculeDTO;
+import gestiontransports.dto.vehicule.VehiculeFlotteDTO;
 import gestiontransports.model.Vehicule;
 
 /**
@@ -19,7 +20,23 @@ public class VehiculeAdapter {
      * @return le DTO de sortie correspondant
      */
     public static VehiculeDTO toDTO(Vehicule vehicule) {
-        VehiculeDTO dto = new VehiculeDTO();
+        return remplir(new VehiculeDTO(), vehicule);
+    }
+
+    /**
+     * Convertit un véhicule de service en {@link VehiculeFlotteDTO} pour la page d'administration.
+     *
+     * @param vehicule                  l'entité véhicule à convertir
+     * @param nombreReservationsActives le nombre de ses réservations en cours ou à venir
+     * @return le DTO de sortie correspondant
+     */
+    public static VehiculeFlotteDTO toFlotteDTO(Vehicule vehicule, long nombreReservationsActives) {
+        VehiculeFlotteDTO dto = remplir(new VehiculeFlotteDTO(), vehicule);
+        dto.setNombreReservationsActives(nombreReservationsActives);
+        return dto;
+    }
+
+    private static <T extends VehiculeDTO> T remplir(T dto, Vehicule vehicule) {
         dto.setId(vehicule.getId());
         dto.setImmatriculation(vehicule.getImmatriculation());
         dto.setMarque(vehicule.getMarque());

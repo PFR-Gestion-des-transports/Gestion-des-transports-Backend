@@ -95,4 +95,13 @@ public interface VehiculeRepository extends JpaRepository<Vehicule, Integer> {
      */
     @Query("SELECT COUNT(v) > 0 FROM Vehicule v WHERE v.utilisateur = ?1 AND v.estSupprime = false")
     boolean existsByUtilisateur(Utilisateur utilisateur);
+
+    /**
+     * Retourne tous les véhicules de service non supprimés, quel que soit leur statut,
+     * triés par marque puis modèle.
+     *
+     * @return la flotte de service
+     */
+    @Query("SELECT v FROM Vehicule v WHERE v.estVehiculeService = true AND v.estSupprime = false ORDER BY v.marque, v.modele, v.id")
+    List<Vehicule> findFlotteService();
 }

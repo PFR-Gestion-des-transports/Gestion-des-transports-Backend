@@ -2,6 +2,7 @@ package gestiontransports.dto.covoiturage;
 
 import java.time.LocalDateTime;
 import gestiontransports.dto.adresse.AdresseOutputDTO;
+import gestiontransports.dto.utilisateur.UtilisateurResumeDTO;
 import gestiontransports.enums.StatutCovoiturage;
 
 /**
@@ -25,7 +26,7 @@ public class CovoiturageDTO {
     /** Identifiant du véhicule assigné à ce covoiturage. */
     private int vehiculeId;
     /** Conducteur ayant publié l'annonce. */
-    private ConducteurDTO conducteur;
+    private UtilisateurResumeDTO conducteur;
 
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
@@ -36,8 +37,8 @@ public class CovoiturageDTO {
     public Integer getNbrPlaceRestante() { return nbrPlaceRestante; }
     public void setNbrPlaceRestante(Integer nbrPlaceRestante) { this.nbrPlaceRestante = nbrPlaceRestante; }
 
-    public ConducteurDTO getConducteur() { return conducteur; }
-    public void setConducteur(ConducteurDTO conducteur) { this.conducteur = conducteur; }
+    public UtilisateurResumeDTO getConducteur() { return conducteur; }
+    public void setConducteur(UtilisateurResumeDTO conducteur) { this.conducteur = conducteur; }
 
     public Integer getDureeMinutes() { return dureeMinutes; }
     public void setDureeMinutes(Integer dureeMinutes) { this.dureeMinutes = dureeMinutes; }

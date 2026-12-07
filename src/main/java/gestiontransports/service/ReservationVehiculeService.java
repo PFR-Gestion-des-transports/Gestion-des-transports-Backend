@@ -93,7 +93,8 @@ public class ReservationVehiculeService {
      * @param excludedReservationId identifiant de la réservation à ignorer lors du contrôle de disponibilité, ou {@code null}
      * @throws ResponseStatusException si une règle métier est violée
      */
-    private void validerDatesEtDisponibilite(Vehicule vehicule, LocalDateTime dateHeureDebut, LocalDateTime dateHeureFin, Integer excludedReservationId) {
+    private void validerDatesEtDisponibilite(Vehicule vehicule, LocalDateTime dateHeureDebut, LocalDateTime dateHeureFin,
+                                             Integer excludedReservationId) {
         if (!vehicule.isEstVehiculeService()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule n'est pas un véhicule de service");
         }
@@ -161,6 +162,32 @@ public class ReservationVehiculeService {
     }
 
     /**
+     * Retourne toutes les réservations du véhicule identifié (en cours, à venir, terminées et annulées),
+     * de la plus récente à la plus ancienne. Réservé à l'administrateur (voir le contrôleur).
+     *
+     * @param vehiculeId l'identifiant du véhicule
+     * @return l'historique de ses réservations
+     * @throws ResponseStatusException 404 si le véhicule est introuvable
+     */
+    public List<ReservationVehiculeDTO> findHistoriqueByVehiculeId(int vehiculeId) {
+        Vehicule vehicule = trouverVehicule(vehiculeId);
+        return reservationVehiculeRepository.findByVehiculeOrderByDateHeureDebutDesc(vehicule)
+                .stream()
+                .map(ReservationVehiculeAdapter::toDTO)
+                .toList();
+    }
+
+    /**
+     * Compte les réservations actives (statut {@code PAS_COMMENCEE} ou {@code COMMENCEE}) d'un véhicule.
+     *
+     * @param vehicule le véhicule concerné
+     * @return le nombre de réservations en cours ou à venir
+     */
+    public long compterActives(Vehicule vehicule) {
+        return reservationVehiculeRepository.countByVehiculeAndStatutReservationIn(vehicule, STATUTS_RESERVATION_ACTIVE);
+    }
+
+    /**
      * Retourne les réservations actives (statut {@code PAS_COMMENCEE} ou {@code COMMENCEE})
      * pour le véhicule identifié.
      *
@@ -169,9 +196,7 @@ public class ReservationVehiculeService {
      * @throws ResponseStatusException 404 si le véhicule est introuvable
      */
     public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
-        Vehicule vehicule = vehiculeRepository.findById(vehiculeId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
-
+        Vehicule vehicule = trouverVehicule(vehiculeId);
         return reservationVehiculeRepository
                 .findByVehiculeAndStatutReservationIn(vehicule, STATUTS_RESERVATION_ACTIVE)
                 .stream()
@@ -256,12 +281,12 @@ public class ReservationVehiculeService {
     public ReservationVehiculeDTO create(ReserverVehiculeServiceDTO request) {
         Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
 
-        Vehicule vehicule = vehiculeRepository.findById(request.getVehiculeId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
+        Vehicule vehicule = trouverVehicule(request.getVehiculeId());
 
         validerDatesEtDisponibilite(vehicule, request.getDateHeureDebut(), request.getDateHeureFin(), null);
 
-        return ReservationVehiculeAdapter.toDTO(reservationVehiculeRepository.save(ReservationVehiculeAdapter.toModel(request, utilisateur, vehicule)));
+        ReservationVehicule reservation = ReservationVehiculeAdapter.toModel(request, utilisateur, vehicule);
+        return ReservationVehiculeAdapter.toDTO(reservationVehiculeRepository.save(reservation));
     }
 
     /**
@@ -279,5 +304,10 @@ public class ReservationVehiculeService {
                 maintenant, StatutReservation.PAS_COMMENCEE, StatutReservation.COMMENCEE);
         reservationVehiculeRepository.terminerReservationsEchues(
                 maintenant, StatutReservation.COMMENCEE, StatutReservation.TERMINEE);
+    }
+
+    private Vehicule trouverVehicule(int vehiculeId) {
+        return vehiculeRepository.findById(vehiculeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
     }
 }

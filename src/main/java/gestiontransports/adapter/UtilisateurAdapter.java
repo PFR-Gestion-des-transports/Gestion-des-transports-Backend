@@ -1,6 +1,7 @@
 package gestiontransports.adapter;
 
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
+import gestiontransports.dto.utilisateur.UtilisateurResumeDTO;
 import gestiontransports.model.Utilisateur;
 
 /**
@@ -27,6 +28,21 @@ public class UtilisateurAdapter {
         if (utilisateur.getRoles() != null) {
             dto.setRoles(utilisateur.getRoles().stream().sorted().toList());
         }
+        return dto;
+    }
+
+    /**
+     * Convertit une entité {@link Utilisateur} en {@link UtilisateurResumeDTO} (id, prénom, nom),
+     * pour les réponses visibles par d'autres collaborateurs.
+     *
+     * @param utilisateur l'entité utilisateur à convertir
+     * @return le DTO résumé correspondant
+     */
+    public static UtilisateurResumeDTO toResumeDTO(Utilisateur utilisateur) {
+        UtilisateurResumeDTO dto = new UtilisateurResumeDTO();
+        dto.setId(utilisateur.getId());
+        dto.setPrenom(utilisateur.getPrenom());
+        dto.setNom(utilisateur.getNom());
         return dto;
     }
 }
