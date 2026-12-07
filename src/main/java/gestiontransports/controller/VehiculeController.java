@@ -12,7 +12,16 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Contrôleur REST gérant les véhicules de l'application, qu'ils soient personnels ou de service.
@@ -41,6 +50,17 @@ public class VehiculeController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateDebut,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateFin) {
         return ResponseEntity.ok(vehiculeService.findVehiculesServiceReservesParUtilisateur(dateDebut, dateFin));
+    }
+
+    /**
+     * Retourne tous les véhicules personnels de l'utilisateur connecté, quel que soit leur statut,
+     * pour la page « Mes véhicules ». Les véhicules supprimés n'y figurent pas.
+     *
+     * @return une réponse HTTP 200 contenant la liste des véhicules personnels
+     */
+    @GetMapping("/mes-vehicules")
+    public ResponseEntity<List<VehiculeDTO>> findMesVehicules() {
+        return ResponseEntity.ok(vehiculeService.findMesVehicules());
     }
 
     /**
