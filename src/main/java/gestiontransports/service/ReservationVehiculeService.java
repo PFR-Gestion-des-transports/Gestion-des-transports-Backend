@@ -115,7 +115,38 @@ public class ReservationVehiculeService {
      * @return la liste des DTOs de réservations actives
      * @throws ResponseStatusException 404 si le véhicule est introuvable
      */
-    public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
+        /**
+     * Indique si un véhicule n'a aucune réservation active chevauchant la période donnée.
+     * Lecture sans verrou, destinée à la recherche de véhicules disponibles.
+     *
+     * @param vehicule      le véhicule à tester
+     * @param dateHeureDebut début de la période
+     * @param dateHeureFin   fin de la période
+     * @return {@code true} si le véhicule est libre sur toute la période
+     */
+    public boolean estDisponible(Vehicule vehicule, LocalDateTime dateHeureDebut, LocalDateTime dateHeureFin) {
+        return reservationVehiculeRepository
+                .findAllByVehiculeAndStatutReservationIn(vehicule, STATUTS_RESERVATION_ACTIVE)
+                .stream()
+                .noneMatch(r -> r.getDateHeureDebut().isBefore(dateHeureFin)
+                        && r.getDateHeureFin().isAfter(dateHeureDebut));
+    }
+
+    /**
+     * Retourne toutes les réservations de véhicule de service de l'utilisateur connecté
+     * (tous statuts confondus), de la plus récente à la plus ancienne.
+     *
+     * @return la liste de ses réservations
+     */
+    public List<ReservationVehiculeDTO> findMesReservations() {
+        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
+        return reservationVehiculeRepository.findByUtilisateurOrderByDateHeureDebutDesc(utilisateur)
+                .stream()
+                .map(ReservationVehiculeAdapter::toDTO)
+                .toList();
+    }
+
+public List<ReservationVehiculeDTO> findActivesByVehiculeId(int vehiculeId) {
         Vehicule vehicule = vehiculeRepository.findById(vehiculeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
 

@@ -8,6 +8,7 @@ import gestiontransports.service.VehiculeService;
 import java.time.LocalDateTime;
 import java.util.List;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,8 +38,8 @@ public class VehiculeController {
      */
     @GetMapping("/service/mes-reservations")
     public ResponseEntity<List<VehiculeDTO>> findVehiculesServiceReservesParUtilisateur(
-            @RequestParam LocalDateTime dateDebut,
-            @RequestParam LocalDateTime dateFin) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateDebut,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateFin) {
         return ResponseEntity.ok(vehiculeService.findVehiculesServiceReservesParUtilisateur(dateDebut, dateFin));
     }
 
@@ -51,6 +52,21 @@ public class VehiculeController {
     @GetMapping("/disponibles")
     public ResponseEntity<List<VehiculeDTO>> findVehiculesDisponibles() {
         return ResponseEntity.ok(vehiculeService.findVehiculesDisponibles());
+    }
+
+    /**
+     * Liste les véhicules de service en service. Avec {@code dateDebut} et {@code dateFin},
+     * ne garde que ceux qui n'ont aucune réservation active sur cette période.
+     *
+     * @param dateDebut début de la période souhaitée (optionnel, format ISO)
+     * @param dateFin   fin de la période souhaitée (optionnel, format ISO)
+     * @return 200 avec la liste des véhicules de service
+     */
+    @GetMapping("/service")
+    public ResponseEntity<List<VehiculeDTO>> findVehiculesService(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateDebut,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime dateFin) {
+        return ResponseEntity.ok(vehiculeService.findVehiculesService(dateDebut, dateFin));
     }
 
     /**

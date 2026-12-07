@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import gestiontransports.model.Covoiturage;
+import gestiontransports.model.Utilisateur;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -19,7 +20,34 @@ public interface CovoiturageRepository extends JpaRepository<Covoiturage, Intege
     boolean existsByVehiculeAndDatesOverlapping(
         @Param("vehiculeId") Integer vehiculeId, 
         @Param("dateHeureDebut") LocalDateTime dateHeureDebut
-    );    
+    );
+
+    /**
+     * Indique si un AUTRE covoiturage que celui identifié par {@code covoiturageExcluId}
+     * utilise déjà ce véhicule à cette date et heure de départ. Utilisé lors de la modification
+     * d'un covoiturage, pour que l'annonce modifiée ne se détecte pas elle-même.
+     *
+     * @param vehiculeId        l'identifiant du véhicule
+     * @param dateHeureDebut    la date et heure de départ
+     * @param covoiturageExcluId l'identifiant du covoiturage à ignorer
+     * @return {@code true} si un autre covoiturage utilise le véhicule à cette date
+     */
+    @Query("SELECT COUNT(c) > 0 FROM Covoiturage c WHERE c.vehicule.id = :vehiculeId "
+            + "AND c.dateHeureDebut = :dateHeureDebut AND c.id <> :covoiturageExcluId")
+    boolean existsAutreCovoiturageAvecVehiculeEtDate(
+        @Param("vehiculeId") Integer vehiculeId,
+        @Param("dateHeureDebut") LocalDateTime dateHeureDebut,
+        @Param("covoiturageExcluId") Integer covoiturageExcluId
+    );
+
+    /**
+     * Retourne les covoiturages publiés par un conducteur, du départ le plus récent au plus ancien.
+     *
+     * @param utilisateur le conducteur
+     * @return la liste de ses covoiturages
+     */
+    List<Covoiturage> findByUtilisateurOrderByDateHeureDebutDesc(Utilisateur utilisateur);
+
     /**
      * Retourne tous les covoiturages partant d'une adresse donnée.
      *

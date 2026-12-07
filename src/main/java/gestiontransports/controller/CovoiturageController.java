@@ -36,6 +36,16 @@ public class CovoiturageController {
     }
 
     /**
+     * Liste les annonces de covoiturage publiées par l'utilisateur connecté (conducteur).
+     *
+     * @return 200 avec la liste de ses covoiturages
+     */
+    @GetMapping("/mes-annonces")
+    public ResponseEntity<List<CovoiturageDTO>> findMesAnnonces() {
+        return ResponseEntity.ok(covoiturageService.findMesAnnonces());
+    }
+
+    /**
      * Récupère le détail d'un covoiturage à partir de son identifiant.
      *
      * @param id l'identifiant du covoiturage recherché

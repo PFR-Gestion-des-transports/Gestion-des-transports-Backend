@@ -1,100 +1,187 @@
 package gestiontransports.service;
-import gestiontransports.repository.ReservationCovoiturageRepository;
-import gestiontransports.repository.UtilisateurRepository;
-import jakarta.transaction.Transactional;
-import java.util.List;
-import java.util.stream.Collectors;
 
-import org.springframework.stereotype.Service;
-
-import gestiontransports.dto.reservation.ReservationCovoiturageDTO;
-import gestiontransports.dto.reservation.CreerReservationCovoiturageDTO;
+import gestiontransports.adapter.ReservationCovoiturageAdapter;
 import gestiontransports.dto.reservation.AnnulerReservationCovoiturageDTO;
+import gestiontransports.dto.reservation.CreerReservationCovoiturageDTO;
+import gestiontransports.dto.reservation.ReservationCovoiturageDTO;
+import gestiontransports.enums.Role;
 import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.enums.StatutReservation;
+import gestiontransports.model.Covoiturage;
 import gestiontransports.model.ReservationCovoiturage;
 import gestiontransports.model.Utilisateur;
-import gestiontransports.model.Covoiturage;
-import gestiontransports.adapter.ReservationCovoiturageAdapter;
 import gestiontransports.repository.CovoiturageRepository;
+import gestiontransports.repository.ReservationCovoiturageRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Service gérant les réservations de places dans les covoiturages.
+ * Chaque opération vérifie que l'utilisateur connecté est le passager concerné
+ * (ou un administrateur), et maintient le nombre de places restantes du covoiturage.
+ */
 @Service
 public class ReservationCovoiturageService {
-    
-        private final ReservationCovoiturageRepository reservationCovoiturageRepository;
-        private final UtilisateurContextService utilisateurContextService;
-        private final CovoiturageRepository covoiturageRepository;
 
-        public ReservationCovoiturageService(ReservationCovoiturageRepository reservationCovoiturageRepository, UtilisateurRepository utilisateurRepository, UtilisateurContextService utilisateurContextService, CovoiturageRepository covoiturageRepository) {
-            this.reservationCovoiturageRepository = reservationCovoiturageRepository;
-            this.utilisateurContextService = utilisateurContextService;
-            this.covoiturageRepository = covoiturageRepository;
+    private final ReservationCovoiturageRepository reservationCovoiturageRepository;
+    private final UtilisateurContextService utilisateurContextService;
+    private final CovoiturageRepository covoiturageRepository;
+
+    public ReservationCovoiturageService(ReservationCovoiturageRepository reservationCovoiturageRepository,
+                                         UtilisateurContextService utilisateurContextService,
+                                         CovoiturageRepository covoiturageRepository) {
+        this.reservationCovoiturageRepository = reservationCovoiturageRepository;
+        this.utilisateurContextService = utilisateurContextService;
+        this.covoiturageRepository = covoiturageRepository;
+    }
+
+    /**
+     * Retourne une réservation. Accessible au passager, au conducteur du covoiturage et à l'administrateur.
+     *
+     * @param id l'identifiant de la réservation
+     * @return la réservation
+     * @throws ResponseStatusException 404 si introuvable, 403 si l'utilisateur n'y a pas accès
+     */
+    public ReservationCovoiturageDTO findById(int id) {
+        ReservationCovoiturage reservation = trouverReservation(id);
+        Utilisateur courant = utilisateurContextService.getCurrentUser();
+        boolean estConducteur = memeUtilisateur(reservation.getCovoiturage().getUtilisateur(), courant);
+        if (!estAdmin(courant) && !memeUtilisateur(reservation.getUtilisateur(), courant) && !estConducteur) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès interdit");
         }
+        return ReservationCovoiturageAdapter.toDTO(reservation);
+    }
 
-        public ReservationCovoiturageDTO findById(int id) {
-            ReservationCovoiturage reservation = reservationCovoiturageRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Réservation de covoiturage non trouvée avec l'id : " + id));
-            return ReservationCovoiturageAdapter.toDTO(reservation);
-        }
+    /**
+     * Retourne toutes les réservations pour un administrateur,
+     * et uniquement les siennes pour un collaborateur.
+     *
+     * @return la liste des réservations visibles par l'utilisateur connecté
+     */
+    public List<ReservationCovoiturageDTO> findAll() {
+        Utilisateur courant = utilisateurContextService.getCurrentUser();
+        List<ReservationCovoiturage> reservations = estAdmin(courant)
+                ? reservationCovoiturageRepository.findAll()
+                : reservationCovoiturageRepository.findByUtilisateur(courant);
+        return reservations.stream().map(ReservationCovoiturageAdapter::toDTO).toList();
+    }
 
-        public List<ReservationCovoiturageDTO> findAll() {
-            return reservationCovoiturageRepository.findAll().stream()
+    /**
+     * Retourne les réservations de covoiturage de l'utilisateur connecté.
+     *
+     * @return la liste de ses réservations
+     */
+    public List<ReservationCovoiturageDTO> findMesReservations() {
+        Utilisateur courant = utilisateurContextService.getCurrentUser();
+        return reservationCovoiturageRepository.findByUtilisateur(courant).stream()
                 .map(ReservationCovoiturageAdapter::toDTO)
-                .collect(Collectors.toList());
+                .toList();
+    }
+
+    /**
+     * Réserve une place dans un covoiturage pour l'utilisateur connecté.
+     *
+     * @param request la demande contenant l'identifiant du covoiturage
+     * @return la réservation créée
+     * @throws ResponseStatusException 404 si le covoiturage est introuvable,
+     *                                 409 s'il est complet, 400 s'il est en cours ou terminé
+     */
+    @Transactional
+    public ReservationCovoiturageDTO create(CreerReservationCovoiturageDTO request) {
+        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
+        Covoiturage covoiturage = covoiturageRepository.findById(request.getCovoiturageId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
+
+        if (covoiturage.getStatut() == StatutCovoiturage.EN_COURS || covoiturage.getStatut() == StatutCovoiturage.TERMINE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Réservation impossible : le covoiturage est en cours ou terminé");
+        }
+        if (covoiturage.getNbrPlaceRestante() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Réservation impossible : le covoiturage est complet");
         }
 
-        @Transactional
-        public ReservationCovoiturageDTO create(CreerReservationCovoiturageDTO request) {
+        covoiturage.setNbrPlaceRestante(covoiturage.getNbrPlaceRestante() - 1);
 
-            ReservationCovoiturage reservation = new ReservationCovoiturage();
+        ReservationCovoiturage reservation = new ReservationCovoiturage();
+        reservation.setCovoiturage(covoiturage);
+        reservation.setUtilisateur(utilisateur);
+        reservation.setStatut(StatutReservation.PAS_COMMENCEE);
+        return ReservationCovoiturageAdapter.toDTO(reservationCovoiturageRepository.save(reservation));
+    }
 
-            Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
-            Covoiturage covoiturage = covoiturageRepository.findById(request.getCovoiturageId())
-            .orElseThrow(() -> new RuntimeException("Covoiturage non trouvé avec l'id : " + request.getCovoiturageId()));
+    /**
+     * Annule une réservation et rend la place au covoiturage.
+     * Une réservation déjà annulée ou terminée ne peut pas être annulée à nouveau.
+     *
+     * @param request la demande contenant l'identifiant de la réservation
+     * @return la réservation annulée
+     * @throws ResponseStatusException 404 si introuvable, 403 si ce n'est pas la réservation de l'utilisateur,
+     *                                 400 si elle n'est plus active
+     */
+    @Transactional
+    public ReservationCovoiturageDTO annuler(AnnulerReservationCovoiturageDTO request) {
+        ReservationCovoiturage reservation = trouverReservation(request.getReservationId());
+        verifierPassagerOuAdmin(reservation);
 
-            if(nombreDePlaceAtteint(covoiturage))
-            {
-                throw new RuntimeException("Réservation de covoiturage impossible car nombre de place attient !!!");
-            }
-
-            if(covoiturage.getStatut() == StatutCovoiturage.EN_COURS || covoiturage.getStatut() == StatutCovoiturage.TERMINE)
-            {
-                throw new RuntimeException("Réservation de covoiturage impossible car covoiturage en cours ou terminer !!!");
-            }
-
-            covoiturage.setNbrPlaceRestante(covoiturage.getNbrPlaceRestante() - 1);
-            reservation.setCovoiturage(covoiturage);
-            reservation.setUtilisateur(utilisateur);
-            reservation.setStatut(StatutReservation.PAS_COMMENCEE);
-            ReservationCovoiturage saved = reservationCovoiturageRepository.save(reservation);
-            return ReservationCovoiturageAdapter.toDTO(saved);
+        if (!estActive(reservation)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Seule une réservation non commencée ou en cours peut être annulée");
         }
 
+        reservation.setStatut(StatutReservation.ANNULEE);
+        rendrePlace(reservation.getCovoiturage());
+        return ReservationCovoiturageAdapter.toDTO(reservationCovoiturageRepository.save(reservation));
+    }
 
-        @Transactional
-        public ReservationCovoiturageDTO annuler(AnnulerReservationCovoiturageDTO request) {
-            ReservationCovoiturage reservation = reservationCovoiturageRepository.findById(request.getReservationId())
-                .orElseThrow(() -> new RuntimeException("Réservation de covoiturage non trouvée avec l'id : " + request.getReservationId()));
-            reservation.setStatut(StatutReservation.ANNULEE);
-            reservation.getCovoiturage().setNbrPlaceRestante(reservation.getCovoiturage().getNbrPlaceRestante() + 1);
-            ReservationCovoiturage updated = reservationCovoiturageRepository.save(reservation);
-            return ReservationCovoiturageAdapter.toDTO(updated);
-        }
-
+    /**
+     * Supprime une réservation. La place n'est rendue que si la réservation était encore active,
+     * pour ne pas la rendre une deuxième fois après une annulation.
+     *
+     * @param id l'identifiant de la réservation
+     * @throws ResponseStatusException 404 si introuvable, 403 si ce n'est pas la réservation de l'utilisateur
+     */
     @Transactional
     public void delete(int id) {
-        if (!reservationCovoiturageRepository.existsById(id)) {
-            throw new RuntimeException("Réservation de covoiturage non trouvée avec l'id : " + id);
+        ReservationCovoiturage reservation = trouverReservation(id);
+        verifierPassagerOuAdmin(reservation);
+
+        if (estActive(reservation)) {
+            rendrePlace(reservation.getCovoiturage());
         }
-        ReservationCovoiturage reservation = reservationCovoiturageRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Réservation de covoiturage non trouvée avec l'id : " + id));
-        reservation.getCovoiturage().setNbrPlaceRestante(reservation.getCovoiturage().getNbrPlaceRestante() + 1);
         reservationCovoiturageRepository.deleteById(id);
     }
 
+    private ReservationCovoiturage trouverReservation(int id) {
+        return reservationCovoiturageRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Réservation de covoiturage introuvable"));
+    }
 
+    private void verifierPassagerOuAdmin(ReservationCovoiturage reservation) {
+        Utilisateur courant = utilisateurContextService.getCurrentUser();
+        if (!estAdmin(courant) && !memeUtilisateur(reservation.getUtilisateur(), courant)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès interdit");
+        }
+    }
 
-    private boolean nombreDePlaceAtteint(Covoiturage covoiturage) {
-        return covoiturage.getNbrPlaceRestante() == 0;
+    private static void rendrePlace(Covoiturage covoiturage) {
+        covoiturage.setNbrPlaceRestante(Math.min(covoiturage.getNbrPlaceRestante() + 1, covoiturage.getNbrPlaceInitial()));
+    }
+
+    private static boolean estActive(ReservationCovoiturage reservation) {
+        return reservation.getStatut() == StatutReservation.PAS_COMMENCEE
+                || reservation.getStatut() == StatutReservation.COMMENCEE;
+    }
+
+    private static boolean estAdmin(Utilisateur utilisateur) {
+        return utilisateur.getRoles() != null && utilisateur.getRoles().contains(Role.ADMINISTRATEUR);
+    }
+
+    private static boolean memeUtilisateur(Utilisateur a, Utilisateur b) {
+        return a != null && b != null && Objects.equals(a.getId(), b.getId());
     }
 }
