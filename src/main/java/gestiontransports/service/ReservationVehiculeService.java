@@ -5,6 +5,7 @@ import gestiontransports.dto.reservationvehicule.ModifierReservationVehiculeDTO;
 import gestiontransports.dto.reservationvehicule.ReservationVehiculeDTO;
 import gestiontransports.dto.reservationvehicule.ReserverVehiculeServiceDTO;
 import gestiontransports.enums.StatutReservation;
+import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
 import gestiontransports.model.ReservationVehicule;
@@ -93,6 +94,9 @@ public class ReservationVehiculeService {
         if (!vehicule.isEstVehiculeService()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule n'est pas un véhicule de service");
         }
+        if (vehicule.getStatutVehicule() != StatutVehicule.EN_SERVICE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule n'est pas en service (hors service ou en réparation)");
+        }
         if (dateHeureDebut.isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La date de début ne peut pas être antérieure à la date actuelle");
         }
@@ -130,6 +134,21 @@ public class ReservationVehiculeService {
                 .stream()
                 .noneMatch(r -> r.getDateHeureDebut().isBefore(dateHeureFin)
                         && r.getDateHeureFin().isAfter(dateHeureDebut));
+    }
+
+    /**
+     * Annule toutes les réservations non commencées d'un véhicule, par exemple
+     * quand il passe hors service ou en réparation.
+     *
+     * @param vehicule le véhicule concerné
+     * @return le nombre de réservations annulées
+     */
+    @Transactional
+    public int annulerReservationsNonCommencees(Vehicule vehicule) {
+        List<ReservationVehicule> aAnnuler = reservationVehiculeRepository
+                .findAllByVehiculeAndStatutReservationIn(vehicule, List.of(StatutReservation.PAS_COMMENCEE));
+        aAnnuler.forEach(r -> r.setStatutReservation(StatutReservation.ANNULEE));
+        return aAnnuler.size();
     }
 
     /**

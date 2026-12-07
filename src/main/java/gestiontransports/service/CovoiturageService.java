@@ -1,202 +1,107 @@
 package gestiontransports.service;
 
-import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-
-import gestiontransports.adapter.CovoiturageAdapter;
-import gestiontransports.dto.covoiturage.CovoiturageDTO;
-import gestiontransports.dto.covoiturage.ModifierPlacesCovoiturageDTO;
-import gestiontransports.model.Vehicule;
-import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.adapter.AdresseAdapter;
+import gestiontransports.adapter.CovoiturageAdapter;
+import gestiontransports.aop.RequiresAdminOrSelf;
 import gestiontransports.dto.adresse.AdresseInputDTO;
+import gestiontransports.dto.covoiturage.CovoiturageDTO;
 import gestiontransports.dto.covoiturage.CreerCovoiturageRequest;
 import gestiontransports.dto.covoiturage.ModifierCovoiturageDTO;
-import gestiontransports.aop.RequiresAdminOrSelf;
-import gestiontransports.repository.VehiculeRepository;
-import gestiontransports.security.SecurityUtils;
+import gestiontransports.dto.covoiturage.ModifierPlacesCovoiturageDTO;
+import gestiontransports.enums.StatutCovoiturage;
+import gestiontransports.enums.StatutReservation;
+import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Adresse;
 import gestiontransports.model.Covoiturage;
+import gestiontransports.model.ReservationCovoiturage;
 import gestiontransports.model.Utilisateur;
+import gestiontransports.model.Vehicule;
 import gestiontransports.repository.AdresseRepository;
 import gestiontransports.repository.CovoiturageRepository;
-
+import gestiontransports.repository.ReservationCovoiturageRepository;
+import gestiontransports.repository.ReservationVehiculeRepository;
+import gestiontransports.repository.VehiculeRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * Service gérant les opérations métier sur les annonces de covoiturage d'entreprise.
- * Il assure la création, la consultation, la modification et la suppression des covoiturages,
- * en contrôlant que seul le propriétaire de l'annonce ou un administrateur peut la modifier ou la supprimer.
+ * Service gérant les annonces de covoiturage : création, consultation, modification,
+ * annulation, suppression, et mise à jour automatique des statuts.
+ *
+ * <p>Règles appliquées :</p>
+ * <ul>
+ *   <li>le véhicule est soit un véhicule personnel du conducteur, soit un véhicule de service
+ *       qu'il a réservé sur tout le créneau du trajet ; dans les deux cas il doit être {@code EN_SERVICE} ;</li>
+ *   <li>un véhicule ne peut pas servir à deux covoiturages dont les créneaux (départ + durée) se chevauchent ;</li>
+ *   <li>le statut n'est jamais fixé par le client : il passe à {@code EN_COURS} au départ et à {@code TERMINE}
+ *       à l'arrivée estimée (scheduler), ou à {@code ANNULE} via la route d'annulation.</li>
+ * </ul>
  */
 @Service
 public class CovoiturageService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(CovoiturageService.class);
+
+    private static final List<StatutCovoiturage> STATUTS_ACTIFS =
+            List.of(StatutCovoiturage.PAS_COMMENCER, StatutCovoiturage.EN_COURS);
+    private static final List<StatutReservation> RESERVATIONS_ACTIVES =
+            List.of(StatutReservation.PAS_COMMENCEE, StatutReservation.COMMENCEE);
+
     private final CovoiturageRepository covoiturageRepository;
     private final AdresseRepository adresseRepository;
     private final VehiculeRepository vehiculeRepository;
+    private final ReservationCovoiturageRepository reservationCovoiturageRepository;
+    private final ReservationVehiculeRepository reservationVehiculeRepository;
     private final UtilisateurContextService utilisateurContextService;
 
     public CovoiturageService(CovoiturageRepository covoiturageRepository,
-                  AdresseRepository adresseRepository,
-                  VehiculeRepository vehiculeRepository,
-                  UtilisateurContextService utilisateurContextService) {
-    this.covoiturageRepository = covoiturageRepository;
-    this.adresseRepository = adresseRepository;
-    this.vehiculeRepository = vehiculeRepository;
-    this.utilisateurContextService = utilisateurContextService;
+                              AdresseRepository adresseRepository,
+                              VehiculeRepository vehiculeRepository,
+                              ReservationCovoiturageRepository reservationCovoiturageRepository,
+                              ReservationVehiculeRepository reservationVehiculeRepository,
+                              UtilisateurContextService utilisateurContextService) {
+        this.covoiturageRepository = covoiturageRepository;
+        this.adresseRepository = adresseRepository;
+        this.vehiculeRepository = vehiculeRepository;
+        this.reservationCovoiturageRepository = reservationCovoiturageRepository;
+        this.reservationVehiculeRepository = reservationVehiculeRepository;
+        this.utilisateurContextService = utilisateurContextService;
     }
 
     /**
-     * Retourne la liste complète des covoiturages enregistrés dans le système.
+     * Retourne la liste complète des covoiturages.
      *
      * @return la liste de tous les covoiturages sous forme de DTOs
      */
     public List<CovoiturageDTO> findAll() {
-    return covoiturageRepository.findAll()
-        .stream()
-        .map(CovoiturageAdapter::toDTO)
-        .toList();
+        return covoiturageRepository.findAll()
+                .stream()
+                .map(CovoiturageAdapter::toDTO)
+                .toList();
     }
 
     /**
-     * Retourne le détail d'un covoiturage identifié par son identifiant.
+     * Retourne le détail d'un covoiturage.
      *
-     * @param id l'identifiant du covoiturage recherché
-     * @return le DTO du covoiturage trouvé
-     * @throws org.springframework.web.server.ResponseStatusException 404 si aucun covoiturage ne correspond à cet identifiant
+     * @param id l'identifiant du covoiturage
+     * @return le DTO du covoiturage
+     * @throws ResponseStatusException 404 si le covoiturage est introuvable
      */
     public CovoiturageDTO findById(int id) {
-    Covoiturage covoiturage = covoiturageRepository.findById(id)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
-    return CovoiturageAdapter.toDTO(covoiturage);
+        return CovoiturageAdapter.toDTO(trouverCovoiturage(id));
     }
 
     /**
-     * Crée une nouvelle annonce de covoiturage pour l'utilisateur authentifié.
-     * Les adresses de départ et d'arrivée sont réutilisées si elles existent déjà en base,
-     * sinon elles sont créées. Le covoiturage est initialisé avec le statut {@code PAS_COMMENCER}.
-     *
-     * @param request les informations de l'annonce à créer (dates, adresses, nombre de places, identifiant du véhicule)
-     * @return le DTO du covoiturage nouvellement créé
-     * @throws org.springframework.web.server.ResponseStatusException 404 si l'utilisateur authentifié ou le véhicule est introuvable
-     */
-    @Transactional
-    public CovoiturageDTO create(CreerCovoiturageRequest request) {
-    
-        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
-        
-        Covoiturage covoiturage = CovoiturageAdapter.toModel(request);
-
-        Vehicule vehicule = vehiculeRepository.findById(request.getVehiculeId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
-
-        if(isAlreadyUseCar(vehicule, request.getDateHeureDebut())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule est déjà utilisé pour un covoiturage à cette date et heure");
-        }
-
-        if (request.getNbrPlaceInitial() > vehicule.getNombreDePlace()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Le nombre de places initial ne peut pas dépasser la capacité du véhicule (" + vehicule.getNombreDePlace() + ")");
-        }
-
-        Adresse depart = adresseRepository
-        .findByVilleAndRueAndNumeroRue(
-            request.getAdresseDepart().getVille(),
-            request.getAdresseDepart().getRue(),
-            request.getAdresseDepart().getNumeroRue())
-        .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(request.getAdresseDepart())));
-
-        Adresse arrivee = adresseRepository
-        .findByVilleAndRueAndNumeroRue(
-            request.getAdresseArrivee().getVille(),
-            request.getAdresseArrivee().getRue(),
-            request.getAdresseArrivee().getNumeroRue())
-        .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(request.getAdresseArrivee())));
-
-        covoiturage.setAdresseDepart(depart);
-        covoiturage.setAdresseArrivee(arrivee);
-        covoiturage.setUtilisateur(utilisateur);
-        covoiturage.setVehicule(vehicule);
-        covoiturage.setStatut(StatutCovoiturage.PAS_COMMENCER);
-
-        Covoiturage saved = covoiturageRepository.save(covoiturage);
-        return CovoiturageAdapter.toDTO(saved);
-    }
-
-    /**
-     * Met à jour une annonce de covoiturage existante.
-     * La modification est refusée si le covoiturage a le statut {@code TERMINE} ou si l'appelant
-     * n'est ni le propriétaire de l'annonce ni un administrateur.
-     *
-     * @param id      l'identifiant du covoiturage à modifier
-     * @param request les nouvelles données de l'annonce (places, dates, adresses, véhicule, statut)
-     * @return le DTO mis à jour du covoiturage
-     * @throws org.springframework.web.server.ResponseStatusException 404 si le covoiturage ou le véhicule est introuvable,
-     *         403 si l'appelant n'est pas autorisé, 400 si le covoiturage est déjà terminé
-     */
-    @RequiresAdminOrSelf(entity = Covoiturage.class)
-    @Transactional
-    public CovoiturageDTO update(int id, ModifierCovoiturageDTO request) {
-
-        Covoiturage covoiturage = covoiturageRepository.findById(id)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
-
-        if (covoiturage.getStatut() == StatutCovoiturage.TERMINE) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Impossible de modifier un covoiturage terminé");
-        }
-
-        if(isBeetwenOneDay(covoiturage.getDateHeureDebut())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Impossible de modifier un covoiturage moins de 24 heures avant son départ");
-        }
-
-        Vehicule vehicule = vehiculeRepository.findById(request.getVehiculeId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
-
-        // Contrôles faits AVANT de modifier l'entité : une entité managée modifiée est flushée par Hibernate
-        // avant la requête de vérification, qui retrouvait alors le covoiturage lui-même.
-        // On exclut aussi explicitement le covoiturage courant de la recherche.
-        if (covoiturageRepository.existsAutreCovoiturageAvecVehiculeEtDate(
-                vehicule.getId(), request.getDateHeureDebut(), covoiturage.getId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule est déjà utilisé pour un covoiturage à cette date et heure");
-        }
-
-        if (request.getNbrPlaceInitial() > vehicule.getNombreDePlace()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Le nombre de places initial ne peut pas dépasser la capacité du véhicule (" + vehicule.getNombreDePlace() + ")");
-        }
-
-        // Les places déjà réservées sont conservées : les places restantes sont recalculées.
-        int placesReservees = covoiturage.getNbrPlaceInitial() - covoiturage.getNbrPlaceRestante();
-        if (request.getNbrPlaceInitial() < placesReservees) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Le nombre de places ne peut pas être inférieur au nombre de places déjà réservées (" + placesReservees + ")");
-        }
-
-        Adresse depart = trouverOuCreerAdresse(request.getAdresseDepart());
-        Adresse arrivee = trouverOuCreerAdresse(request.getAdresseArrivee());
-
-        covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
-        covoiturage.setNbrPlaceRestante(request.getNbrPlaceInitial() - placesReservees);
-        covoiturage.setDateHeureDebut(request.getDateHeureDebut());
-        covoiturage.setAdresseDepart(depart);
-        covoiturage.setAdresseArrivee(arrivee);
-        covoiturage.setVehicule(vehicule);
-        covoiturage.setStatut(request.getStatut());
-        Covoiturage updated = covoiturageRepository.save(covoiturage);
-        return CovoiturageAdapter.toDTO(updated);
-    }
-
-    /**
-     * Retourne les annonces de covoiturage publiées par l'utilisateur connecté,
-     * de la plus récente à la plus ancienne date de départ.
+     * Retourne les annonces publiées par l'utilisateur connecté, du départ le plus récent au plus ancien.
      *
      * @return la liste des covoiturages dont l'utilisateur courant est le conducteur
      */
@@ -208,33 +113,104 @@ public class CovoiturageService {
                 .toList();
     }
 
-    private Adresse trouverOuCreerAdresse(AdresseInputDTO adresse) {
-        return adresseRepository
-                .findByVilleAndRueAndNumeroRue(adresse.getVille(), adresse.getRue(), adresse.getNumeroRue())
-                .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(adresse)));
+    /**
+     * Crée une annonce de covoiturage pour l'utilisateur connecté, au statut {@code PAS_COMMENCER}.
+     *
+     * @param request les informations de l'annonce
+     * @return le DTO du covoiturage créé
+     * @throws ResponseStatusException 404 si le véhicule est introuvable, 400 si une règle métier est violée
+     */
+    @Transactional
+    public CovoiturageDTO create(CreerCovoiturageRequest request) {
+        Utilisateur conducteur = utilisateurContextService.getCurrentUser();
+        Vehicule vehicule = trouverVehicule(request.getVehiculeId());
+
+        verifierDepartFutur(request.getDateHeureDebut());
+        verifierVehiculeUtilisable(vehicule, conducteur, request.getDateHeureDebut(), request.getDureeMinutes(), null);
+        verifierCapacite(vehicule, request.getNbrPlaceInitial());
+
+        Covoiturage covoiturage = CovoiturageAdapter.toModel(request);
+        covoiturage.setAdresseDepart(trouverOuCreerAdresse(request.getAdresseDepart()));
+        covoiturage.setAdresseArrivee(trouverOuCreerAdresse(request.getAdresseArrivee()));
+        covoiturage.setUtilisateur(conducteur);
+        covoiturage.setVehicule(vehicule);
+        covoiturage.setStatut(StatutCovoiturage.PAS_COMMENCER);
+
+        return CovoiturageAdapter.toDTO(covoiturageRepository.save(covoiturage));
     }
 
     /**
-     * Met à jour le nombre de places restantes d'un covoiturage.
-     * Permet au conducteur de signaler qu'un passager l'a rejoint hors application.
-     * La valeur doit être comprise entre 0 et {@code nbrPlaceInitial}.
+     * Modifie une annonce non commencée, au plus tard 24 heures avant son départ.
+     * Les places déjà réservées sont conservées : les places restantes sont recalculées.
      *
-     * @param id      l'identifiant du covoiturage à modifier
-     * @param request le DTO contenant le nouveau nombre de places restantes
-     * @return le DTO mis à jour du covoiturage
-     * @throws org.springframework.web.server.ResponseStatusException 404 si le covoiturage est introuvable,
-     *         403 si l'appelant n'est pas autorisé, 400 si la valeur dépasse {@code nbrPlaceInitial}
+     * @param id      l'identifiant du covoiturage
+     * @param request les nouvelles données de l'annonce
+     * @return le DTO du covoiturage modifié
+     * @throws ResponseStatusException 404 si introuvable, 403 si non autorisé, 400 si une règle métier est violée
+     */
+    @RequiresAdminOrSelf(entity = Covoiturage.class)
+    @Transactional
+    public CovoiturageDTO update(int id, ModifierCovoiturageDTO request) {
+        Covoiturage covoiturage = trouverCovoiturage(id);
+
+        if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Seul un covoiturage non commencé et non annulé peut être modifié");
+        }
+        if (moinsDe24hAvant(covoiturage.getDateHeureDebut())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Impossible de modifier un covoiturage moins de 24 heures avant son départ");
+        }
+
+        Vehicule vehicule = trouverVehicule(request.getVehiculeId());
+
+        // Tous les contrôles sont faits AVANT de modifier l'entité managée.
+        verifierDepartFutur(request.getDateHeureDebut());
+        verifierVehiculeUtilisable(vehicule, covoiturage.getUtilisateur(),
+                request.getDateHeureDebut(), request.getDureeMinutes(), covoiturage.getId());
+        verifierCapacite(vehicule, request.getNbrPlaceInitial());
+
+        int placesReservees = (int) reservationCovoiturageRepository.countByCovoiturageAndStatutIn(covoiturage, RESERVATIONS_ACTIVES);
+        if (request.getNbrPlaceInitial() < placesReservees) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le nombre de places ne peut pas être inférieur au nombre de places déjà réservées (" + placesReservees + ")");
+        }
+
+        covoiturage.setNbrPlaceInitial(request.getNbrPlaceInitial());
+        covoiturage.setNbrPlaceRestante(request.getNbrPlaceInitial() - placesReservees);
+        covoiturage.setDateHeureDebut(request.getDateHeureDebut());
+        covoiturage.setDureeMinutes(request.getDureeMinutes());
+        covoiturage.setAdresseDepart(trouverOuCreerAdresse(request.getAdresseDepart()));
+        covoiturage.setAdresseArrivee(trouverOuCreerAdresse(request.getAdresseArrivee()));
+        covoiturage.setVehicule(vehicule);
+        return CovoiturageAdapter.toDTO(covoiturageRepository.save(covoiturage));
+    }
+
+    /**
+     * Ajuste le nombre de places restantes (ex. : places prises hors application).
+     * La valeur ne peut pas dépasser le nombre de places initial moins les places réservées.
+     *
+     * @param id      l'identifiant du covoiturage
+     * @param request le nouveau nombre de places restantes
+     * @return le DTO du covoiturage modifié
+     * @throws ResponseStatusException 404 si introuvable, 403 si non autorisé, 400 si la valeur est incohérente
      */
     @RequiresAdminOrSelf(entity = Covoiturage.class)
     @Transactional
     public CovoiturageDTO modifierPlaces(int id, ModifierPlacesCovoiturageDTO request) {
-        Covoiturage covoiturage = covoiturageRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
+        Covoiturage covoiturage = trouverCovoiturage(id);
 
-        if (request.getNbrPlaceRestante() > covoiturage.getNbrPlaceInitial()) {
+        if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Le nombre de places restantes ne peut pas dépasser le nombre de places initiales ("
-                            + covoiturage.getNbrPlaceInitial() + ")");
+                    "Les places ne sont modifiables que sur un covoiturage non commencé");
+        }
+
+        int placesReservees = (int) reservationCovoiturageRepository.countByCovoiturageAndStatutIn(covoiturage, RESERVATIONS_ACTIVES);
+        int maximum = covoiturage.getNbrPlaceInitial() - placesReservees;
+        if (request.getNbrPlaceRestante() > maximum) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le nombre de places restantes ne peut pas dépasser " + maximum
+                            + " (places initiales moins places déjà réservées)");
         }
 
         covoiturage.setNbrPlaceRestante(request.getNbrPlaceRestante());
@@ -242,37 +218,176 @@ public class CovoiturageService {
     }
 
     /**
-     * Supprime définitivement une annonce de covoiturage.
-     * La suppression est autorisée uniquement si l'appelant est administrateur ou s'il est le propriétaire de l'annonce.
+     * Annule un covoiturage non commencé. Toutes les réservations actives des passagers
+     * passent au statut {@code ANNULEE}.
      *
-     * @param id l'identifiant du covoiturage à supprimer
-     * @throws org.springframework.web.server.ResponseStatusException 404 si le covoiturage est introuvable,
-     *         403 si l'appelant n'est pas autorisé à supprimer cette annonce
+     * @param id l'identifiant du covoiturage
+     * @return le DTO du covoiturage annulé
+     * @throws ResponseStatusException 404 si introuvable, 403 si non autorisé, 400 s'il n'est plus annulable
+     */
+    @RequiresAdminOrSelf(entity = Covoiturage.class)
+    @Transactional
+    public CovoiturageDTO annuler(int id) {
+        Covoiturage covoiturage = trouverCovoiturage(id);
+
+        if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Seul un covoiturage non commencé peut être annulé");
+        }
+
+        annulerReservations(covoiturage);
+        covoiturage.setStatut(StatutCovoiturage.ANNULE);
+        covoiturage.setNbrPlaceRestante(covoiturage.getNbrPlaceInitial());
+        return CovoiturageAdapter.toDTO(covoiturageRepository.save(covoiturage));
+    }
+
+    /**
+     * Supprime définitivement un covoiturage. Refusé s'il est en cours ou terminé,
+     * ou s'il a encore des passagers : il faut alors l'annuler.
+     *
+     * @param id l'identifiant du covoiturage
+     * @throws ResponseStatusException 404 si introuvable, 403 si non autorisé,
+     *                                 400 s'il est en cours ou terminé, 409 s'il a des réservations actives
      */
     @RequiresAdminOrSelf(entity = Covoiturage.class)
     @Transactional
     public void deleteById(int id) {
-        Covoiturage covoiturage = covoiturageRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
+        Covoiturage covoiturage = trouverCovoiturage(id);
 
-        if(covoiturage.getStatut() == gestiontransports.enums.StatutCovoiturage.TERMINE || covoiturage.getStatut() == gestiontransports.enums.StatutCovoiturage.EN_COURS) {
+        if (covoiturage.getStatut() == StatutCovoiturage.TERMINE || covoiturage.getStatut() == StatutCovoiturage.EN_COURS) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Impossible de supprimer un covoiturage terminé ou en cours");
         }
+        if (reservationCovoiturageRepository.countByCovoiturageAndStatutIn(covoiturage, RESERVATIONS_ACTIVES) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Ce covoiturage a des passagers : annulez-le au lieu de le supprimer");
+        }
 
-        covoiturageRepository.deleteById(id);
+        covoiturageRepository.delete(covoiturage);
     }
 
+    /**
+     * Met à jour automatiquement les statuts, toutes les 5 minutes :
+     * {@code PAS_COMMENCER → EN_COURS} au départ (réservations {@code PAS_COMMENCEE → COMMENCEE}),
+     * puis {@code EN_COURS → TERMINE} à l'arrivée estimée (réservations {@code COMMENCEE → TERMINEE}).
+     */
+    @Scheduled(cron = "0 */5 * * * *")
+    @Transactional
+    public void mettreAJourStatutsCovoiturages() {
+        LocalDateTime maintenant = LocalDateTime.now();
 
-    private boolean isBeetwenOneDay(LocalDateTime dateHeureDebut) {
-        return ChronoUnit.DAYS.between(LocalDateTime.now(), dateHeureDebut) < 1;
+        List<Covoiturage> aDemarrer = covoiturageRepository
+                .findByStatutAndDateHeureDebutLessThanEqual(StatutCovoiturage.PAS_COMMENCER, maintenant);
+        for (Covoiturage covoiturage : aDemarrer) {
+            covoiturage.setStatut(StatutCovoiturage.EN_COURS);
+            changerStatutReservations(covoiturage, StatutReservation.PAS_COMMENCEE, StatutReservation.COMMENCEE);
+        }
+
+        List<Covoiturage> enCours = covoiturageRepository
+                .findByStatutAndDateHeureDebutLessThanEqual(StatutCovoiturage.EN_COURS, maintenant);
+        int termines = 0;
+        for (Covoiturage covoiturage : enCours) {
+            if (!covoiturage.getDateHeureFinEstimee().isAfter(maintenant)) {
+                covoiturage.setStatut(StatutCovoiturage.TERMINE);
+                changerStatutReservations(covoiturage, StatutReservation.COMMENCEE, StatutReservation.TERMINEE);
+                termines++;
+            }
+        }
+
+        if (!aDemarrer.isEmpty() || termines > 0) {
+            LOGGER.info("Statuts covoiturage : {} démarré(s), {} terminé(s)", aDemarrer.size(), termines);
+        }
     }
 
-    private boolean isAlreadyUseCar(Vehicule vehicule, LocalDateTime dateHeureDebut) {
-        return covoiturageRepository.existsByVehiculeAndDatesOverlapping(vehicule.getId(), dateHeureDebut);
+    // ------------------------------------------------------------------ règles
+
+    private void verifierDepartFutur(LocalDateTime dateHeureDebut) {
+        if (!dateHeureDebut.isAfter(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La date de départ doit être dans le futur");
+        }
     }
 
+    private void verifierCapacite(Vehicule vehicule, int nbrPlaceInitial) {
+        // Une place est occupée par le conducteur.
+        int placesPassagers = vehicule.getNombreDePlace() - 1;
+        if (nbrPlaceInitial > placesPassagers) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le nombre de places proposées ne peut pas dépasser " + placesPassagers
+                            + " (capacité du véhicule moins le conducteur)");
+        }
+    }
 
+    /**
+     * Vérifie que le véhicule est en service, qu'il appartient au conducteur (véhicule personnel)
+     * ou qu'il est réservé par lui sur tout le trajet (véhicule de service), et qu'aucun autre
+     * covoiturage actif ne l'utilise sur un créneau qui chevauche.
+     */
+    private void verifierVehiculeUtilisable(Vehicule vehicule, Utilisateur conducteur, LocalDateTime debut,
+                                            int dureeMinutes, Integer covoiturageExcluId) {
+        LocalDateTime fin = debut.plusMinutes(dureeMinutes);
 
+        if (vehicule.getStatutVehicule() != StatutVehicule.EN_SERVICE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce véhicule n'est pas en service");
+        }
 
+        if (vehicule.isEstVehiculeService()) {
+            boolean reserveSurLeTrajet = reservationVehiculeRepository
+                    .findByUtilisateurAndStatutReservationIn(conducteur, RESERVATIONS_ACTIVES)
+                    .stream()
+                    .anyMatch(r -> Objects.equals(r.getVehicule().getId(), vehicule.getId())
+                            && !r.getDateHeureDebut().isAfter(debut)
+                            && !r.getDateHeureFin().isBefore(fin));
+            if (!reserveSurLeTrajet) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Pour utiliser un véhicule de service, le conducteur doit l'avoir réservé sur toute la durée du trajet");
+            }
+        } else if (vehicule.getUtilisateur() == null || !Objects.equals(vehicule.getUtilisateur().getId(), conducteur.getId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Ce véhicule personnel n'appartient pas au conducteur");
+        }
 
+        boolean chevauchement = covoiturageRepository.findByVehiculeAndStatutIn(vehicule, STATUTS_ACTIFS)
+                .stream()
+                .filter(c -> covoiturageExcluId == null || !Objects.equals(c.getId(), covoiturageExcluId))
+                .anyMatch(c -> c.getDateHeureDebut().isBefore(fin) && c.getDateHeureFinEstimee().isAfter(debut));
+        if (chevauchement) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Ce véhicule est déjà utilisé par un autre covoiturage sur ce créneau");
+        }
+    }
+
+    // ------------------------------------------------------------------ utilitaires
+
+    private void annulerReservations(Covoiturage covoiturage) {
+        for (ReservationCovoiturage reservation
+                : reservationCovoiturageRepository.findByCovoiturageAndStatutIn(covoiturage, RESERVATIONS_ACTIVES)) {
+            reservation.setStatut(StatutReservation.ANNULEE);
+        }
+    }
+
+    private void changerStatutReservations(Covoiturage covoiturage, StatutReservation source, StatutReservation cible) {
+        for (ReservationCovoiturage reservation
+                : reservationCovoiturageRepository.findByCovoiturageAndStatutIn(covoiturage, List.of(source))) {
+            reservation.setStatut(cible);
+        }
+    }
+
+    private Covoiturage trouverCovoiturage(int id) {
+        return covoiturageRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
+    }
+
+    private Vehicule trouverVehicule(int id) {
+        return vehiculeRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
+    }
+
+    private static boolean moinsDe24hAvant(LocalDateTime dateHeureDebut) {
+        return LocalDateTime.now().plusHours(24).isAfter(dateHeureDebut);
+    }
+
+    private Adresse trouverOuCreerAdresse(AdresseInputDTO adresse) {
+        return adresseRepository
+                .findByVilleAndRueAndNumeroRue(adresse.getVille(), adresse.getRue(), adresse.getNumeroRue())
+                .orElseGet(() -> adresseRepository.save(AdresseAdapter.toModel(adresse)));
+    }
 }

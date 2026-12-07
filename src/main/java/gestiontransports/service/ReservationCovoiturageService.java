@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 
@@ -27,6 +28,9 @@ import java.util.Objects;
  */
 @Service
 public class ReservationCovoiturageService {
+
+    private static final List<StatutReservation> STATUTS_ACTIFS =
+            List.of(StatutReservation.PAS_COMMENCEE, StatutReservation.COMMENCEE);
 
     private final ReservationCovoiturageRepository reservationCovoiturageRepository;
     private final UtilisateurContextService utilisateurContextService;
@@ -89,7 +93,8 @@ public class ReservationCovoiturageService {
      * @param request la demande contenant l'identifiant du covoiturage
      * @return la réservation créée
      * @throws ResponseStatusException 404 si le covoiturage est introuvable,
-     *                                 409 s'il est complet, 400 s'il est en cours ou terminé
+     *                                 409 s'il est complet ou déjà réservé par l'utilisateur,
+     *                                 400 s'il n'est plus réservable ou si l'utilisateur en est le conducteur
      */
     @Transactional
     public ReservationCovoiturageDTO create(CreerReservationCovoiturageDTO request) {
@@ -97,9 +102,19 @@ public class ReservationCovoiturageService {
         Covoiturage covoiturage = covoiturageRepository.findById(request.getCovoiturageId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
 
-        if (covoiturage.getStatut() == StatutCovoiturage.EN_COURS || covoiturage.getStatut() == StatutCovoiturage.TERMINE) {
+        if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER
+                || !covoiturage.getDateHeureDebut().isAfter(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Réservation impossible : le covoiturage est en cours ou terminé");
+                    "Réservation impossible : le covoiturage est commencé, terminé ou annulé");
+        }
+        if (memeUtilisateur(covoiturage.getUtilisateur(), utilisateur)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Réservation impossible : vous êtes le conducteur de ce covoiturage");
+        }
+        if (reservationCovoiturageRepository.existsByCovoiturageAndUtilisateurAndStatutIn(
+                covoiturage, utilisateur, STATUTS_ACTIFS)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Vous avez déjà une réservation sur ce covoiturage");
         }
         if (covoiturage.getNbrPlaceRestante() <= 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Réservation impossible : le covoiturage est complet");
@@ -116,7 +131,7 @@ public class ReservationCovoiturageService {
 
     /**
      * Annule une réservation et rend la place au covoiturage.
-     * Une réservation déjà annulée ou terminée ne peut pas être annulée à nouveau.
+     * Seule une réservation non commencée peut être annulée (pas une réservation en cours, terminée ou déjà annulée).
      *
      * @param request la demande contenant l'identifiant de la réservation
      * @return la réservation annulée
@@ -128,9 +143,9 @@ public class ReservationCovoiturageService {
         ReservationCovoiturage reservation = trouverReservation(request.getReservationId());
         verifierPassagerOuAdmin(reservation);
 
-        if (!estActive(reservation)) {
+        if (reservation.getStatut() != StatutReservation.PAS_COMMENCEE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Seule une réservation non commencée ou en cours peut être annulée");
+                    "Seule une réservation non commencée peut être annulée");
         }
 
         reservation.setStatut(StatutReservation.ANNULEE);

@@ -6,5 +6,7 @@ RUN mvn -B clean package -DskipTests
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
+# Les dates métier sont des LocalDateTime en heure de Paris (règle des 24h, schedulers)
+ENV TZ=Europe/Paris
 COPY --from=build /app/target/*.jar app.jar
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Duser.timezone=Europe/Paris", "-jar", "app.jar"]

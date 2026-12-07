@@ -10,6 +10,7 @@ import gestiontransports.enums.StatutVehicule;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
 import gestiontransports.aop.RequiresAdminOrSelf;
+import gestiontransports.repository.CovoiturageRepository;
 import gestiontransports.repository.VehiculeRepository;
 import gestiontransports.security.SecurityUtils;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,13 +33,16 @@ public class VehiculeService {
     private final VehiculeRepository vehiculeRepository;
     private final ReservationVehiculeService reservationVehiculeService;
     private final UtilisateurContextService utilisateurContextService;
+    private final CovoiturageRepository covoiturageRepository;
 
     public VehiculeService(VehiculeRepository vehiculeRepository,
                            ReservationVehiculeService reservationVehiculeService,
-                           UtilisateurContextService utilisateurContextService) {
+                           UtilisateurContextService utilisateurContextService,
+                           CovoiturageRepository covoiturageRepository) {
         this.vehiculeRepository = vehiculeRepository;
         this.reservationVehiculeService = reservationVehiculeService;
         this.utilisateurContextService = utilisateurContextService;
+        this.covoiturageRepository = covoiturageRepository;
     }
 
     /**
@@ -183,6 +187,7 @@ public class VehiculeService {
         vehicule.setCategorie(request.getCategorie());
         vehicule.setMotorisation(request.getMotorisation());
         vehicule.setStatutVehicule(request.getStatutVehicule());
+        annulerReservationsSiIndisponible(vehicule);
 
         try {
             return VehiculeAdapter.toDTO(vehiculeRepository.save(vehicule));
@@ -202,11 +207,13 @@ public class VehiculeService {
      *         403 si l'appelant n'est pas autorisé à modifier ce véhicule
      */
     @RequiresAdminOrSelf(entity = Vehicule.class)
+    @Transactional
     public VehiculeDTO modifierStatut(int id, ModifierStatutVehiculeRequestDTO request) {
         Vehicule vehicule = vehiculeRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
 
         vehicule.setStatutVehicule(request.getStatutVehicule());
+        annulerReservationsSiIndisponible(vehicule);
 
         return VehiculeAdapter.toDTO(vehiculeRepository.save(vehicule));
     }
@@ -218,7 +225,7 @@ public class VehiculeService {
      * @param id l'identifiant du véhicule à supprimer
      * @throws org.springframework.web.server.ResponseStatusException 404 si le véhicule est introuvable,
      *         403 si l'appelant n'est pas autorisé à supprimer ce véhicule,
-     *         409 si le véhicule possède des réservations actives
+     *         409 si le véhicule possède des réservations actives ou est utilisé par des covoiturages
      */
     @RequiresAdminOrSelf(entity = Vehicule.class)
     @Transactional
@@ -228,6 +235,23 @@ public class VehiculeService {
                     "Impossible de supprimer un véhicule ayant des réservations actives");
         }
 
-        vehiculeRepository.deleteById(id);
+        Vehicule vehicule = vehiculeRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Véhicule introuvable"));
+        if (covoiturageRepository.existsByVehicule(vehicule)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Impossible de supprimer un véhicule utilisé par des covoiturages : passez-le hors service");
+        }
+
+        vehiculeRepository.delete(vehicule);
+    }
+
+    /**
+     * Un véhicule de service qui n'est plus en service ne peut plus être utilisé :
+     * ses réservations non commencées sont annulées.
+     */
+    private void annulerReservationsSiIndisponible(Vehicule vehicule) {
+        if (vehicule.isEstVehiculeService() && vehicule.getStatutVehicule() != StatutVehicule.EN_SERVICE) {
+            reservationVehiculeService.annulerReservationsNonCommencees(vehicule);
+        }
     }
 }

@@ -51,4 +51,12 @@ public interface VehiculeRepository extends JpaRepository<Vehicule, Integer> {
      * @return la liste des véhicules de service correspondants
      */
     List<Vehicule> findByEstVehiculeServiceTrueAndStatutVehicule(StatutVehicule statutVehicule);
+
+    /**
+     * Indique si un utilisateur possède au moins un véhicule.
+     *
+     * @param utilisateur le propriétaire
+     * @return {@code true} s'il possède au moins un véhicule
+     */
+    boolean existsByUtilisateur(Utilisateur utilisateur);
 }

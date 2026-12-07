@@ -1,44 +1,39 @@
 package gestiontransports.repository;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
+import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.model.Covoiturage;
 import gestiontransports.model.Utilisateur;
-import java.time.LocalDateTime;
-import java.util.List;
+import gestiontransports.model.Vehicule;
+import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * Repository JPA pour l'entité {@link Covoiturage}.
- * Propose des méthodes de recherche par adresse de départ, d'arrivée ou date de départ,
- * en plus des opérations CRUD standard héritées de {@link JpaRepository}.
  */
 public interface CovoiturageRepository extends JpaRepository<Covoiturage, Integer> {
 
-    @Query("SELECT COUNT(c) > 0 FROM Covoiturage c WHERE c.vehicule.id = :vehiculeId AND c.dateHeureDebut = :dateHeureDebut")
-    boolean existsByVehiculeAndDatesOverlapping(
-        @Param("vehiculeId") Integer vehiculeId, 
-        @Param("dateHeureDebut") LocalDateTime dateHeureDebut
-    );
+    /**
+     * Retourne les covoiturages d'un véhicule dans les statuts donnés
+     * (utilisé pour détecter un chevauchement d'horaires sur le même véhicule).
+     *
+     * @param vehicule le véhicule
+     * @param statuts  les statuts à prendre en compte
+     * @return la liste des covoiturages correspondants
+     */
+    List<Covoiturage> findByVehiculeAndStatutIn(Vehicule vehicule, Collection<StatutCovoiturage> statuts);
 
     /**
-     * Indique si un AUTRE covoiturage que celui identifié par {@code covoiturageExcluId}
-     * utilise déjà ce véhicule à cette date et heure de départ. Utilisé lors de la modification
-     * d'un covoiturage, pour que l'annonce modifiée ne se détecte pas elle-même.
+     * Retourne les covoiturages d'un statut donné partant au plus tard à la date fournie
+     * (utilisé par le scheduler de mise à jour des statuts).
      *
-     * @param vehiculeId        l'identifiant du véhicule
-     * @param dateHeureDebut    la date et heure de départ
-     * @param covoiturageExcluId l'identifiant du covoiturage à ignorer
-     * @return {@code true} si un autre covoiturage utilise le véhicule à cette date
+     * @param statut le statut recherché
+     * @param date   la borne supérieure de la date de départ
+     * @return la liste des covoiturages correspondants
      */
-    @Query("SELECT COUNT(c) > 0 FROM Covoiturage c WHERE c.vehicule.id = :vehiculeId "
-            + "AND c.dateHeureDebut = :dateHeureDebut AND c.id <> :covoiturageExcluId")
-    boolean existsAutreCovoiturageAvecVehiculeEtDate(
-        @Param("vehiculeId") Integer vehiculeId,
-        @Param("dateHeureDebut") LocalDateTime dateHeureDebut,
-        @Param("covoiturageExcluId") Integer covoiturageExcluId
-    );
+    List<Covoiturage> findByStatutAndDateHeureDebutLessThanEqual(StatutCovoiturage statut, LocalDateTime date);
 
     /**
      * Retourne les covoiturages publiés par un conducteur, du départ le plus récent au plus ancien.
@@ -49,26 +44,19 @@ public interface CovoiturageRepository extends JpaRepository<Covoiturage, Intege
     List<Covoiturage> findByUtilisateurOrderByDateHeureDebutDesc(Utilisateur utilisateur);
 
     /**
-     * Retourne tous les covoiturages partant d'une adresse donnée.
+     * Indique si un véhicule est utilisé par au moins un covoiturage, quel que soit son statut.
      *
-     * @param adresseDepartId l'identifiant de l'adresse de départ
-     * @return la liste des covoiturages correspondants, vide si aucun résultat
+     * @param vehicule le véhicule
+     * @return {@code true} si au moins un covoiturage référence ce véhicule
      */
-    List<Covoiturage> findByAdresseDepartId(Integer adresseDepartId);
+    boolean existsByVehicule(Vehicule vehicule);
 
     /**
-     * Retourne tous les covoiturages à destination d'une adresse donnée.
+     * Indique si un utilisateur a publié au moins un covoiturage dans les statuts donnés.
      *
-     * @param adresseArriveeId l'identifiant de l'adresse d'arrivée
-     * @return la liste des covoiturages correspondants, vide si aucun résultat
+     * @param utilisateur le conducteur
+     * @param statuts     les statuts recherchés
+     * @return {@code true} si au moins un covoiturage correspond
      */
-    List<Covoiturage> findByAdresseArriveeId(Integer adresseArriveeId);
-
-    /**
-     * Retourne tous les covoiturages planifiés à une date et heure de départ exactes.
-     *
-     * @param dateHeureDebut la date et heure de départ à rechercher
-     * @return la liste des covoiturages correspondants, vide si aucun résultat
-     */
-    List<Covoiturage> findByDateHeureDebut(LocalDateTime dateHeureDebut);
+    boolean existsByUtilisateurAndStatutIn(Utilisateur utilisateur, Collection<StatutCovoiturage> statuts);
 }

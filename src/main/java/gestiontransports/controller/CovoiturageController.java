@@ -95,6 +95,17 @@ public class CovoiturageController {
     }
 
     /**
+     * Annule un covoiturage non commencé ; les réservations des passagers sont annulées.
+     *
+     * @param id l'identifiant du covoiturage
+     * @return 200 avec le covoiturage annulé
+     */
+    @PatchMapping("/{id}/annuler")
+    public ResponseEntity<CovoiturageDTO> annuler(@PathVariable Integer id) {
+        return ResponseEntity.ok(covoiturageService.annuler(id));
+    }
+
+    /**
      * Supprime définitivement un covoiturage à partir de son identifiant.
      *
      * @param id l'identifiant du covoiturage à supprimer

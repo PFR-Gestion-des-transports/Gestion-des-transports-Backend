@@ -17,6 +17,9 @@ import jakarta.persistence.*;
 @Table(name = "Covoiturage")
 public class Covoiturage implements OwnedByUtilisateur {
 
+    /** Durée appliquée aux covoiturages créés avant l'ajout du champ {@code dureeMinutes}. */
+    public static final int DUREE_PAR_DEFAUT_MINUTES = 120;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
@@ -29,6 +32,10 @@ public class Covoiturage implements OwnedByUtilisateur {
 
     @Column(name = "dateHeureDebut", nullable = false, length = 10)
     private LocalDateTime dateHeureDebut;
+
+    /** Durée estimée du trajet en minutes. Nullable en base pour les covoiturages créés avant ce champ. */
+    @Column(name = "dureeMinutes")
+    private Integer dureeMinutes;
 
     @ManyToOne
     @JoinColumn(name = "adresseDepart", nullable = false)
@@ -68,6 +75,20 @@ public class Covoiturage implements OwnedByUtilisateur {
 
     public LocalDateTime getDateHeureDebut() { return dateHeureDebut; }
     public void setDateHeureDebut(LocalDateTime dateHeureDebut) { this.dateHeureDebut = dateHeureDebut; }
+
+    public Integer getDureeMinutes() { return dureeMinutes; }
+    public void setDureeMinutes(Integer dureeMinutes) { this.dureeMinutes = dureeMinutes; }
+
+    /**
+     * Retourne l'heure d'arrivée estimée : départ + durée, ou départ + 2 heures
+     * pour les anciens covoiturages sans durée renseignée.
+     *
+     * @return la date et l'heure d'arrivée estimées
+     */
+    public LocalDateTime getDateHeureFinEstimee() {
+        int duree = dureeMinutes != null ? dureeMinutes : DUREE_PAR_DEFAUT_MINUTES;
+        return dateHeureDebut.plusMinutes(duree);
+    }
 
     public Adresse getAdresseDepart() { return adresseDepart; }
     public void setAdresseDepart(Adresse adresseDepart) { this.adresseDepart = adresseDepart; }
