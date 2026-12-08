@@ -24,7 +24,8 @@ import java.util.List;
 /**
  * Service métier gérant le cycle de vie des réservations de véhicules de service.
  * Applique les règles de validation (durée minimale 1 jour, maximale 1 semaine, disponibilité
- * du véhicule) et les contrôles d'autorisation avant toute création, modification ou annulation.
+ * du véhicule, une seule réservation à la fois par collaborateur) et les contrôles d'autorisation
+ * avant toute création, modification ou annulation.
  */
 @Service
 public class ReservationVehiculeService {
@@ -67,7 +68,7 @@ public class ReservationVehiculeService {
 
     /**
      * Retourne les réservations actives d'un collaborateur qui chevauchent la plage fournie.
-     * Utilisé pour détecter les conflits de covoiturage avant la réservation d'un véhicule.
+     * Sert à la recherche des véhicules de service réservés et à interdire deux réservations simultanées.
      *
      * @param utilisateur le collaborateur dont on vérifie les réservations
      * @param dateDebut   début de la plage à tester
@@ -80,6 +81,28 @@ public class ReservationVehiculeService {
                 .stream()
                 .filter(r -> r.getDateHeureDebut().isBefore(dateFin) && r.getDateHeureFin().isAfter(dateDebut))
                 .toList();
+    }
+
+    /**
+     * Vérifie qu'un collaborateur n'a pas déjà une autre réservation active de véhicule de service
+     * qui chevauche la période : il ne peut utiliser qu'un véhicule de service à la fois.
+     *
+     * @param utilisateur           le collaborateur titulaire de la réservation
+     * @param dateHeureDebut        début de la période souhaitée
+     * @param dateHeureFin          fin de la période souhaitée
+     * @param excludedReservationId identifiant de la réservation à ignorer (modification), ou {@code null}
+     * @throws ResponseStatusException 409 si une autre réservation active chevauche la période
+     */
+    private void verifierAucuneAutreReservation(Utilisateur utilisateur, LocalDateTime dateHeureDebut, LocalDateTime dateHeureFin,
+                                                Integer excludedReservationId) {
+        findActivesByUtilisateurAndOverlap(utilisateur, dateHeureDebut, dateHeureFin).stream()
+                .filter(r -> excludedReservationId == null || !r.getId().equals(excludedReservationId))
+                .findFirst()
+                .ifPresent(r -> {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Un véhicule de service est déjà réservé à ce nom sur ces dates (" + r.getVehicule().getMarque() + " "
+                                    + r.getVehicule().getModele() + ") : une seule réservation à la fois");
+                });
     }
 
     /**
@@ -213,7 +236,8 @@ public class ReservationVehiculeService {
      * @return le DTO de la réservation mise à jour
      * @throws ResponseStatusException 404 si la réservation ou l'utilisateur est introuvable,
      *                                 403 si l'accès est interdit, 400 si les règles métier sont violées,
-     *                                 409 si un covoiturage du conducteur ne serait plus couvert par les nouvelles dates
+     *                                 409 si le titulaire a une autre réservation active sur ces dates
+     *                                 ou si un covoiturage du conducteur ne serait plus couvert par les nouvelles dates
      */
     @RequiresAdminOrSelf(entity = ReservationVehicule.class)
     @Transactional
@@ -226,6 +250,8 @@ public class ReservationVehiculeService {
         }
 
         validerDatesEtDisponibilite(reservation.getVehicule(), request.getDateHeureDebut(), request.getDateHeureFin(), reservation.getId());
+        verifierAucuneAutreReservation(reservation.getUtilisateur(), request.getDateHeureDebut(), request.getDateHeureFin(),
+                reservation.getId());
 
         boolean covoiturageDecouvert = annulationCovoiturageService.covoituragesCouvertsPar(reservation).stream()
                 .anyMatch(c -> c.getDateHeureDebut().isBefore(request.getDateHeureDebut())
@@ -275,7 +301,8 @@ public class ReservationVehiculeService {
      * @param request le DTO contenant le véhicule et les dates souhaitées
      * @return le DTO de la réservation créée
      * @throws ResponseStatusException 404 si l'utilisateur ou le véhicule est introuvable,
-     *                                 400 si les règles métier sont violées
+     *                                 400 si les règles métier sont violées,
+     *                                 409 si le collaborateur a déjà une réservation active sur ces dates
      */
     @Transactional
     public ReservationVehiculeDTO create(ReserverVehiculeServiceDTO request) {
@@ -284,6 +311,7 @@ public class ReservationVehiculeService {
         Vehicule vehicule = trouverVehicule(request.getVehiculeId());
 
         validerDatesEtDisponibilite(vehicule, request.getDateHeureDebut(), request.getDateHeureFin(), null);
+        verifierAucuneAutreReservation(utilisateur, request.getDateHeureDebut(), request.getDateHeureFin(), null);
 
         ReservationVehicule reservation = ReservationVehiculeAdapter.toModel(request, utilisateur, vehicule);
         return ReservationVehiculeAdapter.toDTO(reservationVehiculeRepository.save(reservation));
