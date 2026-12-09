@@ -224,8 +224,8 @@ pas une correction au passage.
 - DTO d'entrée sans `@Size` : un texte plus long que la colonne (`Marque` 50, `Modele` 50,
   `Immatriculation` 20, `NumeroRue` 10, `Nom` et `Prenom` 50…) donne un 500 au lieu d'un 400.
   Correctif : `@Size(max = ...)` aligné sur `@Column(length = ...)`.
-- `CreerCompteRequestDTO.motDePasse` : pas de longueur minimale. Correctif : `@Size(min = 8)`
-  (valeur à confirmer avec l'équipe) et même règle à la modification du profil.
+- `CreerCompteRequestDTO.motDePasse` : pas de longueur minimale. Correctif : `@Size(min = 8, max = 72)`,
+  la règle déjà appliquée au changement de mot de passe (`ModifierMotDePasseRequestDTO`).
 - Les annotations `@NotBlank` / `@PositiveOrZero` placées avant la Javadoc du champ
   (ex. `CreerVehiculeRequestDTO.urlPhoto`) : mettre la Javadoc au-dessus des annotations.
 

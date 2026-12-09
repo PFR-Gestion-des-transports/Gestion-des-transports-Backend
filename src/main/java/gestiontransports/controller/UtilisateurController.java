@@ -1,5 +1,6 @@
 package gestiontransports.controller;
 
+import gestiontransports.dto.utilisateur.ModifierMotDePasseRequestDTO;
 import gestiontransports.dto.utilisateur.ModifierRolesRequestDTO;
 import gestiontransports.dto.utilisateur.ModifierUtilisateurRequestDTO;
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
@@ -53,6 +54,18 @@ public class UtilisateurController {
     @GetMapping("/me")
     public ResponseEntity<UtilisateurDTO> findMe() {
         return ResponseEntity.ok(utilisateurService.findMe());
+    }
+
+    /**
+     * Change le mot de passe de l'utilisateur connecté. Il reste connecté.
+     *
+     * @param request le mot de passe actuel et le nouveau (8 à 72 caractères)
+     * @return 204 ; 400 si le mot de passe actuel est incorrect ou si le nouveau est trop court ou trop long
+     */
+    @PatchMapping("/me/mot-de-passe")
+    public ResponseEntity<Void> changerMotDePasse(@Valid @RequestBody ModifierMotDePasseRequestDTO request) {
+        utilisateurService.changerMotDePasse(request);
+        return ResponseEntity.noContent().build();
     }
 
     /**

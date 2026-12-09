@@ -20,6 +20,7 @@ import gestiontransports.repository.VehiculeRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -73,7 +74,7 @@ class AdministrationServiceTest {
                 utilisateurContextService, covoiturageRepository, annulationCovoiturageService);
         utilisateurService = new UtilisateurService(utilisateurRepository, mock(AdresseRepository.class),
                 utilisateurContextService, vehiculeRepository, covoiturageRepository, reservationCovoiturageRepository,
-                reservationVehiculeRepository);
+                reservationVehiculeRepository, mock(PasswordEncoder.class));
 
         admin = utilisateur(1, Role.COLLABORATEUR, Role.ADMINISTRATEUR);
         collaborateur = utilisateur(2, Role.COLLABORATEUR);

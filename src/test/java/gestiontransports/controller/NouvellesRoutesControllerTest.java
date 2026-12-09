@@ -1,5 +1,6 @@
 package gestiontransports.controller;
 
+import gestiontransports.dto.utilisateur.ModifierMotDePasseRequestDTO;
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
 import gestiontransports.dto.vehicule.VehiculeDTO;
 import gestiontransports.enums.StatutVehicule;
@@ -14,19 +15,23 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Vérifie le routage des routes ajoutées pour le front (/me, /vehicules/service, /vehicules/mes-vehicules, mes-reservations).
+ * Vérifie le routage des routes ajoutées pour le front (/me, /me/mot-de-passe, /vehicules/service, /vehicules/mes-vehicules, mes-reservations).
  */
 @WebMvcTest(controllers = {UtilisateurController.class, VehiculeController.class, ReservationVehiculeController.class})
 @AutoConfigureMockMvc(addFilters = false)
@@ -105,5 +110,26 @@ class NouvellesRoutesControllerTest {
         when(reservationVehiculeService.findMesReservations()).thenReturn(List.of());
 
         mockMvc.perform(get("/reservations-vehicules/mes-reservations")).andExpect(status().isOk());
+    }
+
+    @Test
+    void changerMotDePasse_ShouldReturn204() throws Exception {
+        mockMvc.perform(patch("/utilisateurs/me/mot-de-passe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motDePasseActuel\":\"ancienMotDePasse\",\"nouveauMotDePasse\":\"nouveauMotDePasse\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(utilisateurService).changerMotDePasse(any(ModifierMotDePasseRequestDTO.class));
+    }
+
+    @Test
+    void changerMotDePasse_ShouldReturn400_WhenNewPasswordIsTooShort() throws Exception {
+        mockMvc.perform(patch("/utilisateurs/me/mot-de-passe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motDePasseActuel\":\"ancienMotDePasse\",\"nouveauMotDePasse\":\"court\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("nouveauMotDePasse : le mot de passe doit contenir entre 8 et 72 caractères"));
+
+        verify(utilisateurService, never()).changerMotDePasse(any(ModifierMotDePasseRequestDTO.class));
     }
 }
