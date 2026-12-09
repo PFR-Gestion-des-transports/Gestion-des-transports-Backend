@@ -2,6 +2,7 @@ package gestiontransports.service;
 
 import gestiontransports.adapter.AdresseAdapter;
 import gestiontransports.adapter.UtilisateurAdapter;
+import gestiontransports.dto.utilisateur.ModifierMotDePasseRequestDTO;
 import gestiontransports.dto.utilisateur.ModifierRolesRequestDTO;
 import gestiontransports.dto.utilisateur.ModifierUtilisateurRequestDTO;
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
@@ -21,6 +22,7 @@ import gestiontransports.enums.Role;
 import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.enums.StatutReservation;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,6 +46,7 @@ public class UtilisateurService {
     private final CovoiturageRepository covoiturageRepository;
     private final ReservationCovoiturageRepository reservationCovoiturageRepository;
     private final ReservationVehiculeRepository reservationVehiculeRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public UtilisateurService(UtilisateurRepository utilisateurRepository,
                               AdresseRepository adresseRepository,
@@ -51,7 +54,8 @@ public class UtilisateurService {
                               VehiculeRepository vehiculeRepository,
                               CovoiturageRepository covoiturageRepository,
                               ReservationCovoiturageRepository reservationCovoiturageRepository,
-                              ReservationVehiculeRepository reservationVehiculeRepository) {
+                              ReservationVehiculeRepository reservationVehiculeRepository,
+                              PasswordEncoder passwordEncoder) {
         this.utilisateurRepository = utilisateurRepository;
         this.adresseRepository = adresseRepository;
         this.utilisateurContextService = utilisateurContextService;
@@ -59,6 +63,7 @@ public class UtilisateurService {
         this.covoiturageRepository = covoiturageRepository;
         this.reservationCovoiturageRepository = reservationCovoiturageRepository;
         this.reservationVehiculeRepository = reservationVehiculeRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /**
@@ -131,6 +136,23 @@ public class UtilisateurService {
         utilisateur.setAdresse(adresse);
 
         return UtilisateurAdapter.toDTO(utilisateurRepository.save(utilisateur));
+    }
+
+    /**
+     * Change le mot de passe de l'utilisateur connecté, après vérification de son mot de passe actuel.
+     * La session en cours reste ouverte : le token JWT ne dépend pas du mot de passe.
+     *
+     * @param request le mot de passe actuel et le nouveau (8 à 72 caractères, vérifié par le contrôleur)
+     * @throws ResponseStatusException 400 si le mot de passe actuel est incorrect
+     */
+    @Transactional
+    public void changerMotDePasse(ModifierMotDePasseRequestDTO request) {
+        Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
+        if (!passwordEncoder.matches(request.getMotDePasseActuel(), utilisateur.getMotDePasse())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le mot de passe actuel est incorrect");
+        }
+        utilisateur.setMotDePasse(passwordEncoder.encode(request.getNouveauMotDePasse()));
+        utilisateurRepository.save(utilisateur);
     }
 
     /**

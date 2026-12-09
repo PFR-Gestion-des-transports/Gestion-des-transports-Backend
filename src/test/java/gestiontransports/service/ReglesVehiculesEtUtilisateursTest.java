@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -79,7 +80,7 @@ class ReglesVehiculesEtUtilisateursTest {
                 utilisateurContextService, covoiturageRepository, annulationCovoiturageService);
         utilisateurService = new UtilisateurService(utilisateurRepository, mock(AdresseRepository.class),
                 utilisateurContextService, vehiculeRepository, covoiturageRepository, reservationCovoiturageRepository,
-                reservationVehiculeRepository);
+                reservationVehiculeRepository, mock(PasswordEncoder.class));
 
         admin = new Utilisateur();
         admin.setId(1);
