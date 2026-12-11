@@ -116,14 +116,13 @@ public class ReservationCovoiturageService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Vous avez déjà une réservation sur ce covoiturage");
         }
-        if (covoiturage.getNbrPlaceRestante() <= 0) {
+        // Décrément atomique en base (M11) : si deux réservations visent la dernière place, une seule passe.
+        if (covoiturageRepository.prendrePlace(covoiturage.getId()) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Réservation impossible : le covoiturage est complet");
         }
 
-        covoiturage.setNbrPlaceRestante(covoiturage.getNbrPlaceRestante() - 1);
-
         ReservationCovoiturage reservation = new ReservationCovoiturage();
-        reservation.setCovoiturage(covoiturage);
+        reservation.setCovoiturage(relireCovoiturage(covoiturage.getId()));
         reservation.setUtilisateur(utilisateur);
         reservation.setStatut(StatutReservation.PAS_COMMENCEE);
         return ReservationCovoiturageAdapter.toDTO(reservationCovoiturageRepository.save(reservation));
@@ -149,7 +148,7 @@ public class ReservationCovoiturageService {
         }
 
         reservation.setStatut(StatutReservation.ANNULEE);
-        rendrePlace(reservation.getCovoiturage());
+        rendrePlace(reservation);
         return ReservationCovoiturageAdapter.toDTO(reservationCovoiturageRepository.save(reservation));
     }
 
@@ -172,7 +171,7 @@ public class ReservationCovoiturageService {
         }
         if (estActive(reservation)) {
             reservation.setStatut(StatutReservation.ANNULEE);
-            rendrePlace(reservation.getCovoiturage());
+            rendrePlace(reservation);
         }
         reservation.marquerSupprime();
         reservationCovoiturageRepository.save(reservation);
@@ -190,8 +189,19 @@ public class ReservationCovoiturageService {
         }
     }
 
-    private static void rendrePlace(Covoiturage covoiturage) {
-        covoiturage.setNbrPlaceRestante(Math.min(covoiturage.getNbrPlaceRestante() + 1, covoiturage.getNbrPlaceInitial()));
+    /**
+     * Rend la place de la réservation à son covoiturage par une mise à jour atomique en base,
+     * puis rattache à la réservation le covoiturage relu (la mise à jour vide le contexte de persistance).
+     */
+    private void rendrePlace(ReservationCovoiturage reservation) {
+        Integer covoiturageId = reservation.getCovoiturage().getId();
+        covoiturageRepository.rendrePlace(covoiturageId);
+        reservation.setCovoiturage(relireCovoiturage(covoiturageId));
+    }
+
+    private Covoiturage relireCovoiturage(Integer id) {
+        return covoiturageRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
     }
 
     private static boolean estActive(ReservationCovoiturage reservation) {

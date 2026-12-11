@@ -141,14 +141,16 @@
                 <version>3.5.0</version>
                 <configuration>
                     <configLocation>config/checkstyle/checkstyle.xml</configLocation>
-                    <consoleOutput>true</consoleOutput> 
-                    <failsOnError>false</failsOnError>
+                    <consoleOutput>true</consoleOutput>
+                    <!-- Bloquant : tout avertissement Checkstyle fait échouer mvn verify (et donc la CI). -->
+                    <violationSeverity>warning</violationSeverity>
+                    <failOnViolation>true</failOnViolation>
                 </configuration>
                 <executions>
                     <execution>
                         <phase>verify</phase>
                         <goals>
-                            <goal>checkstyle</goal>
+                            <goal>check</goal>
                         </goals>
                     </execution>
                 </executions>

@@ -11,9 +11,9 @@ import jakarta.validation.constraints.NotNull;
  */
 public class ModifierPlacesCovoiturageDTO {
 
+    /** Nouveau nombre de places disponibles à la réservation. Doit être compris entre 0 et nbrPlaceInitial. */
     @NotNull
     @Min(0)
-    /** Nouveau nombre de places disponibles à la réservation. Doit être compris entre 0 et nbrPlaceInitial. */
     private Integer nbrPlaceRestante;
 
     public Integer getNbrPlaceRestante() { return nbrPlaceRestante; }
