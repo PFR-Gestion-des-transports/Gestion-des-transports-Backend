@@ -4,7 +4,9 @@ import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.model.Covoiturage;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -36,6 +38,18 @@ public interface CovoiturageRepository extends JpaRepository<Covoiturage, Intege
     @Override
     @Query("SELECT c FROM Covoiturage c WHERE c.estSupprime = false")
     List<Covoiturage> findAll();
+
+    /**
+     * Charge un covoiturage non supprimé en posant un verrou en écriture sur sa ligne
+     * ({@code SELECT ... FOR UPDATE}) jusqu'à la fin de la transaction. Les réservations et les
+     * modifications de places d'un même covoiturage s'exécutent ainsi l'une après l'autre.
+     *
+     * @param id l'identifiant du covoiturage
+     * @return le covoiturage verrouillé, ou vide s'il n'existe pas ou est supprimé
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Covoiturage c WHERE c.id = ?1 AND c.estSupprime = false")
+    Optional<Covoiturage> findByIdPourMiseAJour(Integer id);
 
     /**
      * Retourne les covoiturages d'un véhicule dans les statuts donnés
