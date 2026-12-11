@@ -1,7 +1,7 @@
 package gestiontransports.dto.reservation;
 
 import gestiontransports.dto.covoiturage.CovoiturageDTO;
-import gestiontransports.dto.utilisateur.UtilisateurDTO;
+import gestiontransports.dto.utilisateur.UtilisateurResumeDTO;
 import gestiontransports.enums.StatutReservation;
 
 /**
@@ -14,7 +14,8 @@ public class ReservationCovoiturageDTO {
 
     private CovoiturageDTO covoiturage;
 
-    private UtilisateurDTO utilisateur;
+    /** Passager, réduit à son identifiant, son prénom et son nom (pas d'email, d'adresse ni de rôle). */
+    private UtilisateurResumeDTO utilisateur;
 
     private StatutReservation statut;
 
@@ -24,8 +25,8 @@ public class ReservationCovoiturageDTO {
     public CovoiturageDTO getCovoiturage() { return covoiturage; }
     public void setCovoiturage(CovoiturageDTO covoiturage) { this.covoiturage = covoiturage; }
 
-    public UtilisateurDTO getUtilisateur() { return utilisateur; }
-    public void setUtilisateur(UtilisateurDTO utilisateur) { this.utilisateur = utilisateur; }
+    public UtilisateurResumeDTO getUtilisateur() { return utilisateur; }
+    public void setUtilisateur(UtilisateurResumeDTO utilisateur) { this.utilisateur = utilisateur; }
 
     public StatutReservation getStatut() {  return statut; }
     public void setStatut(StatutReservation statut) { this.statut = statut; }

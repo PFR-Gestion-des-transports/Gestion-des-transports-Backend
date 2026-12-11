@@ -215,13 +215,6 @@ Liste tenue à jour : retire un point quand il est corrigé. Les points marqués
 changent l'API vue par le front : ils demandent une PR dédiée et une PR front en parallèle,
 pas une correction au passage.
 
-### Sécurité et données
-
-- **[contrat]** M10, données personnelles exposées : `ReservationCovoiturageDTO.utilisateur` est un
-  `UtilisateurDTO` complet (email, adresse, rôles), visible par d'autres utilisateurs.
-  Correctif : `UtilisateurResumeDTO` (id, prénom, nom), déjà utilisé par `CovoiturageDTO.conducteur`
-  et `ReservationVehiculeDTO.utilisateur`.
-
 ### Duplication et code mort
 
 - Le bloc « trouver ou créer l'adresse » est recopié dans `AuthService`, `CovoiturageService`
