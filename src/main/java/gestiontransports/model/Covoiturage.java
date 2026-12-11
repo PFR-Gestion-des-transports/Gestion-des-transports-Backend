@@ -7,7 +7,18 @@ import java.util.Set;
 import gestiontransports.enums.StatutCovoiturage;
 import gestiontransports.interfaces.OwnedByUtilisateur;
 import java.time.LocalDateTime;
-import jakarta.persistence.*;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
 
 /**
  * Entité représentant un trajet de covoiturage d'entreprise, avec ses adresses de départ et

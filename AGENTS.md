@@ -139,8 +139,8 @@ interfaces/   OwnedByUtilisateur (entités qui ont un propriétaire)
 - Javadoc en français sur chaque classe et méthode publique : rôle, paramètres, retour,
   erreurs (`@throws ResponseStatusException 404 si ...`).
 - **Checkstyle** (`config/checkstyle/checkstyle.xml`) et **SpotBugs** tournent à chaque
-  `mvn verify`. Ils ne bloquent pas encore le build, mais une PR ne doit **ajouter aucun**
-  avertissement, et corrige ceux des fichiers qu'elle touche (§ 11).
+  `mvn verify`. **Checkstyle est bloquant** : le moindre avertissement fait échouer le build et
+  la CI. SpotBugs ne produit qu'un rapport : une PR ne doit y ajouter aucun avertissement.
 
 ## 7. Tests
 
@@ -215,44 +215,20 @@ Liste tenue à jour : retire un point quand il est corrigé. Les points marqués
 changent l'API vue par le front : ils demandent une PR dédiée et une PR front en parallèle,
 pas une correction au passage.
 
-### Gestion des erreurs et validation
-
-- `ReservationCovoiturageController` : `create` et `annuler` reçoivent leur body sans `@Valid`,
-  et `CreerReservationCovoiturageDTO` / `AnnulerReservationCovoiturageDTO` ont des `int` sans
-  contrainte (absent = 0, ce qui donne un 404 trompeur). Correctif : `Integer` + `@NotNull`,
-  `@Valid` sur le body.
-- DTO d'entrée sans `@Size` : un texte plus long que la colonne (`Marque` 50, `Modele` 50,
-  `Immatriculation` 20, `NumeroRue` 10, `Nom` et `Prenom` 50…) donne un 500 au lieu d'un 400.
-  Correctif : `@Size(max = ...)` aligné sur `@Column(length = ...)`.
-- `CreerCompteRequestDTO.motDePasse` : pas de longueur minimale. Correctif : `@Size(min = 8, max = 72)`,
-  la règle déjà appliquée au changement de mot de passe (`ModifierMotDePasseRequestDTO`).
-- Les annotations `@NotBlank` / `@PositiveOrZero` placées avant la Javadoc du champ
-  (ex. `CreerVehiculeRequestDTO.urlPhoto`) : mettre la Javadoc au-dessus des annotations.
-
 ### Sécurité et données
 
 - **[contrat]** M10, données personnelles exposées : `ReservationCovoiturageDTO.utilisateur` est un
   `UtilisateurDTO` complet (email, adresse, rôles), visible par d'autres utilisateurs.
   Correctif : `UtilisateurResumeDTO` (id, prénom, nom), déjà utilisé par `CovoiturageDTO.conducteur`
   et `ReservationVehiculeDTO.utilisateur`.
-- M11, dernière place d'un covoiturage : `ReservationCovoiturageService.create` lit puis
-  décrémente `nbrPlaceRestante` sans verrou ; deux réservations simultanées passent.
-  Correctif : `@Version` sur `Covoiturage` (409 sur conflit) ou requête
-  `UPDATE ... SET nbrPlaceRestante = nbrPlaceRestante - 1 WHERE id = ? AND nbrPlaceRestante > 0`.
 
 ### Duplication et code mort
 
 - Le bloc « trouver ou créer l'adresse » est recopié dans `AuthService`, `CovoiturageService`
   et `UtilisateurService`. Correctif : un `AdresseService.trouverOuCreer(AdresseInputDTO)`.
-- `CovoiturageController.create` et `ReservationCovoiturageController.create` écrivent `status(201)` au lieu de
-  `status(HttpStatus.CREATED)` comme les autres contrôleurs.
 
 ### Style
 
-- 8 imports avec `*` (`import org.springframework.web.bind.annotation.*;`…), 2 lignes avec
-  plusieurs instructions, mauvaise indentation de
-  `ReservationCovoiturageController.findById` : voir le rapport Checkstyle
-  (`mvn checkstyle:checkstyle`, puis `target/checkstyle-result.xml`).
 - Nommage des colonnes incohérent (`Statut`, `Marque` en PascalCase, `nbrPlaceRestante` en
   camelCase, `est_supprime` en snake_case) et `length` inutiles sur des colonnes numériques ou
   dates (`Covoiturage.nbrPlaceInitial`, `dateHeureDebut`). À ne pas changer sans migration de la

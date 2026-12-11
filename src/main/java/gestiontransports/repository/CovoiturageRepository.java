@@ -5,6 +5,7 @@ import gestiontransports.model.Covoiturage;
 import gestiontransports.model.Utilisateur;
 import gestiontransports.model.Vehicule;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDateTime;
@@ -77,4 +78,28 @@ public interface CovoiturageRepository extends JpaRepository<Covoiturage, Intege
      */
     @Query("SELECT COUNT(c) > 0 FROM Covoiturage c WHERE c.utilisateur = ?1 AND c.statut IN ?2 AND c.estSupprime = false")
     boolean existsByUtilisateurAndStatutIn(Utilisateur utilisateur, Collection<StatutCovoiturage> statuts);
+
+    /**
+     * Retire une place au covoiturage en une seule requête, seulement s'il en reste une.
+     * Deux réservations simultanées ne peuvent donc pas prendre la même dernière place.
+     * Le contexte de persistance est vidé ensuite : relire le covoiturage pour avoir le nouveau nombre.
+     *
+     * @param id l'identifiant du covoiturage
+     * @return 1 si une place a été prise, 0 si le covoiturage était complet
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Covoiturage c SET c.nbrPlaceRestante = c.nbrPlaceRestante - 1 WHERE c.id = ?1 AND c.nbrPlaceRestante > 0")
+    int prendrePlace(Integer id);
+
+    /**
+     * Rend une place au covoiturage en une seule requête, sans dépasser le nombre de places initial.
+     * Le contexte de persistance est vidé ensuite : relire le covoiturage pour avoir le nouveau nombre.
+     *
+     * @param id l'identifiant du covoiturage
+     * @return 1 si une place a été rendue, 0 si le covoiturage était déjà plein
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Covoiturage c SET c.nbrPlaceRestante = c.nbrPlaceRestante + 1 "
+            + "WHERE c.id = ?1 AND c.nbrPlaceRestante < c.nbrPlaceInitial")
+    int rendrePlace(Integer id);
 }

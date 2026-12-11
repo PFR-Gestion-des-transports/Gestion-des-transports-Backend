@@ -1,7 +1,9 @@
 package gestiontransports.dto.securite;
 
+import gestiontransports.dto.utilisateur.ModifierMotDePasseRequestDTO;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * DTO d'entrée contenant les données d'inscription d'un nouvel utilisateur,
@@ -10,25 +12,34 @@ import jakarta.validation.constraints.NotBlank;
 public class CreerCompteRequestDTO {
 
     @NotBlank
+    @Size(max = 50, message = "50 caractères maximum")
     private String prenom;
 
     @NotBlank
+    @Size(max = 50, message = "50 caractères maximum")
     private String nom;
 
     @NotBlank
     @Email
+    @Size(max = 255, message = "255 caractères maximum")
     private String email;
 
+    /** Mot de passe, entre 8 et 72 caractères (même règle qu'au changement de mot de passe). */
     @NotBlank
+    @Size(min = ModifierMotDePasseRequestDTO.LONGUEUR_MIN, max = ModifierMotDePasseRequestDTO.LONGUEUR_MAX,
+            message = "le mot de passe doit contenir entre 8 et 72 caractères")
     private String motDePasse;
 
     @NotBlank
+    @Size(max = 100, message = "100 caractères maximum")
     private String ville;
 
     @NotBlank
+    @Size(max = 150, message = "150 caractères maximum")
     private String rue;
 
     @NotBlank
+    @Size(max = 10, message = "10 caractères maximum")
     private String numeroRue;
 
     public String getPrenom() { return prenom; }

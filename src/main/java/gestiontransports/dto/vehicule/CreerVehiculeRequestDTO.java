@@ -5,6 +5,7 @@ import gestiontransports.enums.Motorisation;
 import gestiontransports.enums.StatutVehicule;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 
@@ -16,20 +17,24 @@ import jakarta.validation.constraints.PositiveOrZero;
 public class CreerVehiculeRequestDTO {
 
     @NotBlank
+    @Size(max = 20, message = "20 caractères maximum")
     private String immatriculation;
 
     @NotBlank
+    @Size(max = 50, message = "50 caractères maximum")
     private String marque;
 
     @NotBlank
+    @Size(max = 50, message = "50 caractères maximum")
     private String modele;
 
-    @NotBlank
     /** URL de la photo du véhicule. */
+    @NotBlank
+    @Size(max = 500, message = "500 caractères maximum")
     private String urlPhoto;
 
-    @PositiveOrZero
     /** Émissions de CO2 en grammes par kilomètre. */
+    @PositiveOrZero
     private double co2Km;
 
     @NotNull

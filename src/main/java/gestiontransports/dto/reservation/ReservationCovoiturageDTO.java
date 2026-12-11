@@ -2,7 +2,7 @@ package gestiontransports.dto.reservation;
 
 import gestiontransports.dto.covoiturage.CovoiturageDTO;
 import gestiontransports.dto.utilisateur.UtilisateurDTO;
-import gestiontransports.enums.StatutReservation;;
+import gestiontransports.enums.StatutReservation;
 
 /**
  * DTO de sortie représentant une réservation de covoiturage, retourné par les endpoints
