@@ -19,6 +19,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -155,5 +157,23 @@ class ReservationCovoiturageControllerTest {
 
         mockMvc.perform(delete("/reservations-covoiturage/1"))
                 .andExpect(status().is5xxServerError());
+    }
+
+    @Test
+    void create_ShouldReturn400_WhenCovoiturageIdIsMissing() throws Exception {
+        mockMvc.perform(post("/reservations-covoiturage/create")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verify(service, never()).create(any());
+    }
+
+    @Test
+    void annuler_ShouldReturn400_WhenReservationIdIsMissing() throws Exception {
+        mockMvc.perform(put("/reservations-covoiturage/annuler")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verify(service, never()).annuler(any());
     }
 }
