@@ -99,7 +99,9 @@ public class ReservationCovoiturageService {
     @Transactional
     public ReservationCovoiturageDTO create(CreerReservationCovoiturageDTO request) {
         Utilisateur utilisateur = utilisateurContextService.getCurrentUser();
-        Covoiturage covoiturage = covoiturageRepository.findById(request.getCovoiturageId())
+        // Verrou sur le covoiturage : deux réservations simultanées (même un double clic) passent
+        // l'une après l'autre, la seconde voit donc la première.
+        Covoiturage covoiturage = covoiturageRepository.findByIdPourMiseAJour(request.getCovoiturageId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
 
         if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER
