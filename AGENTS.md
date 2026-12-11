@@ -229,17 +229,6 @@ pas une correction au passage.
 - Les annotations `@NotBlank` / `@PositiveOrZero` placées avant la Javadoc du champ
   (ex. `CreerVehiculeRequestDTO.urlPhoto`) : mettre la Javadoc au-dessus des annotations.
 
-### Sécurité et données
-
-- **[contrat]** M10, données personnelles exposées : `ReservationCovoiturageDTO.utilisateur` est un
-  `UtilisateurDTO` complet (email, adresse, rôles), visible par d'autres utilisateurs.
-  Correctif : `UtilisateurResumeDTO` (id, prénom, nom), déjà utilisé par `CovoiturageDTO.conducteur`
-  et `ReservationVehiculeDTO.utilisateur`.
-- M11, dernière place d'un covoiturage : `ReservationCovoiturageService.create` lit puis
-  décrémente `nbrPlaceRestante` sans verrou ; deux réservations simultanées passent.
-  Correctif : `@Version` sur `Covoiturage` (409 sur conflit) ou requête
-  `UPDATE ... SET nbrPlaceRestante = nbrPlaceRestante - 1 WHERE id = ? AND nbrPlaceRestante > 0`.
-
 ### Duplication et code mort
 
 - Le bloc « trouver ou créer l'adresse » est recopié dans `AuthService`, `CovoiturageService`

@@ -23,7 +23,7 @@ public class ReservationCovoiturageAdapter {
         ReservationCovoiturageDTO dto = new ReservationCovoiturageDTO();
         dto.setId(reservation.getId());
         dto.setCovoiturage(CovoiturageAdapter.toDTO(reservation.getCovoiturage()));
-        dto.setUtilisateur(UtilisateurAdapter.toDTO(reservation.getUtilisateur()));
+        dto.setUtilisateur(UtilisateurAdapter.toResumeDTO(reservation.getUtilisateur()));
         dto.setStatut(reservation.getStatut());
         return dto;
     }
