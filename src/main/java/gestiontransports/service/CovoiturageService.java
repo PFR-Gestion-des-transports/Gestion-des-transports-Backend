@@ -155,7 +155,7 @@ public class CovoiturageService {
     @RequiresAdminOrSelf(entity = Covoiturage.class)
     @Transactional
     public CovoiturageDTO update(int id, ModifierCovoiturageDTO request) {
-        Covoiturage covoiturage = trouverCovoiturage(id);
+        Covoiturage covoiturage = trouverCovoiturageVerrouille(id);
 
         if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -205,7 +205,7 @@ public class CovoiturageService {
     @RequiresAdminOrSelf(entity = Covoiturage.class)
     @Transactional
     public CovoiturageDTO modifierPlaces(int id, ModifierPlacesCovoiturageDTO request) {
-        Covoiturage covoiturage = trouverCovoiturage(id);
+        Covoiturage covoiturage = trouverCovoiturageVerrouille(id);
 
         if (covoiturage.getStatut() != StatutCovoiturage.PAS_COMMENCER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -369,6 +369,15 @@ public class CovoiturageService {
                 : reservationCovoiturageRepository.findByCovoiturageAndStatutIn(covoiturage, List.of(source))) {
             reservation.setStatut(cible);
         }
+    }
+
+    /**
+     * Charge le covoiturage en verrouillant sa ligne jusqu'à la fin de la transaction, pour que le
+     * nombre de places soit recalculé sans qu'une réservation ou une annulation ne passe entre-temps.
+     */
+    private Covoiturage trouverCovoiturageVerrouille(int id) {
+        return covoiturageRepository.findByIdPourMiseAJour(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Covoiturage introuvable"));
     }
 
     private Covoiturage trouverCovoiturage(int id) {

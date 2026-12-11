@@ -111,6 +111,7 @@ class CovoiturageServiceTest {
         when(utilisateurContextService.getCurrentUser()).thenReturn(conducteur);
         when(vehiculeRepository.findById(1)).thenReturn(Optional.of(vehicule));
         when(covoiturageRepository.findById(1)).thenReturn(Optional.of(covoiturage));
+        when(covoiturageRepository.findByIdPourMiseAJour(1)).thenReturn(Optional.of(covoiturage));
         when(adresseRepository.findByVilleAndRueAndNumeroRue(anyString(), anyString(), anyString()))
                 .thenReturn(Optional.of(adresse));
         when(covoiturageRepository.save(any(Covoiturage.class))).thenAnswer(inv -> {
