@@ -76,9 +76,9 @@ src/
 ## Configuration DB
 
 ```properties
-spring.datasource.url=jdbc:mysql://82.165.152.149:3307/2025-D11-groupe3
-spring.datasource.username=pfrgestran
-spring.datasource.password=td89_dcx65=
+spring.datasource.url=${SPRING_DATASOURCE_URL}
+spring.datasource.username=${SPRING_DATASOURCE_USERNAME}
+spring.datasource.password=${SPRING_DATASOURCE_PASSWORD}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.jpa.hibernate.ddl-auto=update
 spring.jpa.show-sql=true
