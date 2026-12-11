@@ -164,12 +164,13 @@ class ReservationCovoiturageServiceTest {
 
         when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
         when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
+        when(covoiturageRepository.prendrePlace(10)).thenReturn(1);
         when(reservationCovoiturageRepository.save(any(ReservationCovoiturage.class))).thenReturn(mockReservation);
 
         ReservationCovoiturageDTO result = service.create(request);
 
         assertNotNull(result);
-        assertEquals(2, mockCovoiturage.getNbrPlaceRestante()); // 3 - 1 place
+        verify(covoiturageRepository).prendrePlace(10);
         verify(reservationCovoiturageRepository, times(1)).save(any(ReservationCovoiturage.class));
     }
 
@@ -181,6 +182,8 @@ class ReservationCovoiturageServiceTest {
 
         when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
         when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
+        // La condition « reste une place » est évaluée par la base, pas sur la valeur lue (M11).
+        when(covoiturageRepository.prendrePlace(10)).thenReturn(0);
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.create(request));
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
@@ -239,11 +242,12 @@ class ReservationCovoiturageServiceTest {
         mockCovoiturage.setNbrPlaceRestante(2); // 1 place prise par cette réservation
         when(reservationCovoiturageRepository.findById(1)).thenReturn(Optional.of(mockReservation));
         when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
         when(reservationCovoiturageRepository.save(any(ReservationCovoiturage.class))).thenReturn(mockReservation);
 
         service.annuler(demandeAnnulation());
 
-        assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
+        verify(covoiturageRepository).rendrePlace(10);
         assertEquals(StatutReservation.ANNULEE, mockReservation.getStatut());
     }
 
@@ -257,7 +261,7 @@ class ReservationCovoiturageServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.annuler(demandeAnnulation()));
 
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
-        assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
+        verify(covoiturageRepository, never()).rendrePlace(anyInt());
         verify(reservationCovoiturageRepository, never()).save(any());
     }
 
@@ -277,6 +281,7 @@ class ReservationCovoiturageServiceTest {
         mockCovoiturage.setNbrPlaceRestante(2);
         when(reservationCovoiturageRepository.findById(1)).thenReturn(Optional.of(mockReservation));
         when(utilisateurContextService.getCurrentUser()).thenReturn(admin);
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
         when(reservationCovoiturageRepository.save(any(ReservationCovoiturage.class))).thenReturn(mockReservation);
 
         service.annuler(demandeAnnulation());
@@ -300,10 +305,11 @@ class ReservationCovoiturageServiceTest {
         mockCovoiturage.setNbrPlaceRestante(2);
         when(reservationCovoiturageRepository.findById(1)).thenReturn(Optional.of(mockReservation));
         when(utilisateurContextService.getCurrentUser()).thenReturn(mockUtilisateur);
+        when(covoiturageRepository.findById(10)).thenReturn(Optional.of(mockCovoiturage));
 
         service.delete(1);
 
-        assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
+        verify(covoiturageRepository).rendrePlace(10);
         assertEquals(StatutReservation.ANNULEE, mockReservation.getStatut());
         assertTrue(mockReservation.isEstSupprime());
         verify(reservationCovoiturageRepository, never()).deleteById(anyInt());
@@ -329,7 +335,7 @@ class ReservationCovoiturageServiceTest {
 
         service.delete(1);
 
-        assertEquals(3, mockCovoiturage.getNbrPlaceRestante());
+        verify(covoiturageRepository, never()).rendrePlace(anyInt());
         assertTrue(mockReservation.isEstSupprime());
     }
 
