@@ -166,9 +166,9 @@ public class GestionTransportsApplication {
 
 ```properties
 # Datasource MySQL
-spring.datasource.url=jdbc:mysql://82.165.152.149:3307/2025-D11-groupe3?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-spring.datasource.username=pfrgestran
-spring.datasource.password=td89_dcx65=
+spring.datasource.url=${SPRING_DATASOURCE_URL}
+spring.datasource.username=${SPRING_DATASOURCE_USERNAME}
+spring.datasource.password=${SPRING_DATASOURCE_PASSWORD}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 
 # JPA / Hibernate
@@ -235,7 +235,7 @@ Résultat attendu :
 [INFO] BUILD SUCCESS
 ```
 
-Si le test échoue avec une erreur de connexion DB : vérifier que la DB MySQL est accessible depuis le réseau (ping `82.165.152.149`).
+Si le test échoue avec une erreur de connexion DB : vérifier que la DB MySQL est accessible depuis le réseau (serveur indiqué par `SPRING_DATASOURCE_URL`).
 
 - [ ] **Step 3 : Lancer l'application**
 
